@@ -22,7 +22,7 @@ import argparse, collections, copy, hashlib, json, os, queue, re, shutil, sys, t
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
-__version__ = '2.0.0'
+__version__ = '2.0.1'
 HERE = os.path.dirname(os.path.abspath(__file__))
 INSTALL = os.path.join(HERE, 'install.json')               # written by install.py: where the weights live
 if os.path.isfile(INSTALL):

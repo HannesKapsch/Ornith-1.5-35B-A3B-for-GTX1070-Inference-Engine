@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 2.0.1 (2026-12-28)
+
+Hotfix for the dashboard and the instructions. The engine is unchanged.
 
 - The dashboard no longer shows the setting "RAM for the model". It had no effect in v2, all experts are always kept in RAM
+- The install command in the instructions also works in PowerShell, with clearer steps for AI agents
+- The documentation compares v0, llama.cpp, v1 and v2 with the same requests and gives exact quality numbers, also for Turbo
 
 ## 2.0.0 (2026-12-28)
 

@@ -7,7 +7,7 @@ authors:
   - given-names: Hannes
     family-names: Kapsch
     alias: HannesKapsch
-version: 2.0.0
+version: 2.0.1
 date-released: "2026-12-28"
 license: MIT
 repository-code: "https://github.com/HannesKapsch/Ornith-1.5-35B-A3B-for-GTX1070-Inference-Engine"
