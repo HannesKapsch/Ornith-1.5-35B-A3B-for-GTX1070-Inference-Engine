@@ -14,6 +14,7 @@ Made for OpenCode, and about twice as fast.
 - New dashboard with live text
 - Audio, video and PDF attachments, Google API format
 - The installer downloads 18 instead of 22 GB and checks every layer
+- **Speed:** 63–66 tokens/s in short conversations, v1 33–37 with the same requests, the first engine (v0) 16–19
 - **Quality:** the 3-bit experts raise the perplexity by 2.5 % (±0.8) compared with 4 bits
 - **Changed:** needs 32 GB of RAM (before 16). Turbo is off by default because it costs another 2.1 % of perplexity
 

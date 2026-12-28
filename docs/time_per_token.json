@@ -1,32 +1,49 @@
 {
- "unit": "ms per token (one pass), all 40 layers added up, exact mode, short text, GTX 1070 at PCIe 3.0 x16",
+ "unit": "ms per token (one pass), all 40 layers added up, exact mode, short text, GTX 1070 at PCIe 3.0 x16, mean of two runs on 2026-12-28",
  "engines": {
-  "nv": {
-   "state": 1.28,
-   "matrices": 7.28,
-   "router": 1.7,
-   "vram": 2.81,
-   "ram": 9.04,
-   "wait": 13.49,
-   "word": 1.53
+  "v0": {
+   "state": 1.26,
+   "matrices": 7.38,
+   "router": 1.5,
+   "vram": 3.75,
+   "ram": 12.03,
+   "wait": 24.09,
+   "word": 1.95
   },
-  "q3": {
+  "v1": {
+   "state": 1.27,
+   "matrices": 7.25,
+   "router": 2.29,
+   "vram": 3.09,
+   "ram": 8.64,
+   "wait": 7.49,
+   "word": 1.54
+  },
+  "v1q3": {
    "state": 1.25,
-   "matrices": 7.28,
-   "router": 1.83,
-   "vram": 2.94,
-   "ram": 5.44,
-   "wait": 3.8,
-   "word": 1.56
+   "matrices": 7.26,
+   "router": 1.81,
+   "vram": 2.96,
+   "ram": 3.79,
+   "wait": 4.61,
+   "word": 1.52
   },
-  "new": {
-   "state": 1.31,
-   "matrices": 4.88,
-   "router": 0.89,
-   "vram": 2.57,
-   "ram": 1.61,
-   "wait": 4.66,
-   "word": 1.49
+  "v2": {
+   "state": 1.26,
+   "matrices": 4.91,
+   "router": 0.9,
+   "vram": 2.9,
+   "ram": 0.33,
+   "wait": 5.77,
+   "word": 1.51
+  },
+  "llama": {
+   "attn": 12.2,
+   "router": 2.7,
+   "vram": 4.9,
+   "cpu": 20.9,
+   "word": 2.5
   }
- }
+ },
+ "note_llama": "llama.cpp (PrismML fork, build 12368), 4-bit file, experts of 34 layers on the CPU: 43.1 ms undisturbed. The CPU part was timed at the points where llama.cpp changes between card and CPU anyway, the parts on the card are split in proportion to a second run with more stops."
 }

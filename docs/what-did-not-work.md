@@ -2,6 +2,8 @@
 
 Kept because it may save somebody else the time. Same PC and same way of measuring as in [optimizations.md](optimizations.md).
 
+## December 2026, on the way to v2
+
 | Idea | Result |
 |---|---|
 | **Turbo**: skip experts with little weight that are not in VRAM | 18.4 → 15.4 ms per token, but perplexity rises by **2.1 % (±0.5)** on top, so 4.7 % (±0.9) in total compared with 4 bits. Off by default |
@@ -19,6 +21,19 @@ Kept because it may save somebody else the time. Same PC and same way of measuri
 | Scanning the exact window of the conversation memory as integers | saves 60 ms of 3.9 s and costs 2.4 % perplexity on German text. One run per text did not show it, ten did |
 | Reading and writing in one common pass for two agents | 1 to 2.5 % |
 | Four agents instead of two | hardly more tokens in total, each one much slower |
+
+## October 2026, on the way to v1
+
+| Idea | Result |
+|---|---|
+| The card looks up all experts by itself, one graph per token, the CPU only helps with missing ones | correct, but slower: 25.5 to 26.9 instead of 27.7 tok/s. The CPU work was already hidden behind the card |
+| Pinning all 4-bit experts in RAM (16.9 GiB) | impossible: Windows allowed at most 14.77 GiB of pinned memory on this PC with 32 GB. With 3 bits they fit |
+| A separate draft model (DFlash) | takes 0.77 GB of VRAM, about 23 % of the expert cache. Estimated gain 0 to 5 %, so it was not built |
+| 4 bits for the attention matrices | 5.2 % loss, no speed |
+| Decoding the 4-bit weights with a bit trick | 0.8 to 1.0 times as fast: the kernels wait for memory, not for arithmetic |
+| Reading a missing expert in four parallel pieces | no gain |
+| One graph per layer, the CPU polls a counter instead of waiting for an event | no gain |
+| Guessing 12 or 16 experts per layer instead of 8 | no difference with 12 GB of pinned RAM |
 
 ## Lessons
 
