@@ -14,7 +14,7 @@ Made for OpenCode, and about twice as fast.
 - New dashboard with live text
 - Audio, video and PDF attachments, Google API format
 - The installer downloads 18 instead of 22 GB and checks every layer
-- **Changed:** needs 32 GB of RAM (before 16). Turbo is off by default because it solved fewer tasks
+- **Changed:** needs 32 GB of RAM (before 16). Turbo is off by default because it costs another 2.1 % of perplexity
 
 
 ## 1.0.2 (2026-11-14)
