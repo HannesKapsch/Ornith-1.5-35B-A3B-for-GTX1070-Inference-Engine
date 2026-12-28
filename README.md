@@ -44,7 +44,7 @@ You need Windows 10 or 11, a **GTX 1070** with a current driver, **32 GB of RAM*
 ```bash
 git clone https://github.com/HannesKapsch/Ornith-1.5-35B-A3B-for-GTX1070-Inference-Engine.git
 cd Ornith-1.5-35B-A3B-for-GTX1070-Inference-Engine
-install.bat --dir C:\ornith
+.\install.bat --dir C:\ornith
 ```
 
 Then double-click **Ornith start** on the desktop, open OpenCode and choose the agent **ornith**.
@@ -59,7 +59,7 @@ Then double-click **Ornith start** on the desktop, open OpenCode and choose the 
 5. Adds two agents and one provider to OpenCode, in files of their own. Your settings and other models stay as they are
 6. Puts three icons on the desktop: **Ornith start**, **Ornith stop**, **Ornith dashboard**
 
-After an interruption, run the same command again. `install.bat uninstall` shows what it will remove, asks, and removes only that.
+After an interruption, run the same command again. `.\install.bat uninstall` shows what it will remove, asks, and removes only that.
 
 </details>
 

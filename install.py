@@ -1,8 +1,8 @@
 """Installer / uninstaller: Ornith-1.5-35B-A3B on a GTX 1070, ready to use in OpenCode (Windows).
 
-  install.bat --dir D:\\ornith            install everything (after an abort: run it again, it goes on where it stopped)
-  install.bat status                     what is installed where
-  install.bat uninstall                  remove what the installer created (asks first; --yes skips the question)
+  .\\install.bat --dir D:\\ornith            install everything (after an abort: run it again, it goes on where it stopped)
+  .\\install.bat status                     what is installed where
+  .\\install.bat uninstall                  remove what the installer created (asks first; --yes skips the question)
 
 Steps: check GPU / RAM / disk -> Python environment -> weights (fetch_weights.py: 18 GB from Hugging Face, checked) -> kernels and a test
 question -> OpenCode agent + provider (files of its own, nothing of yours is changed) -> three icons on the desktop.

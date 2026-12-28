@@ -19,13 +19,17 @@ Stop with a clear message to the user if one of these fails.
 ```bash
 git clone https://github.com/HannesKapsch/Ornith-1.5-35B-A3B-for-GTX1070-Inference-Engine.git
 cd Ornith-1.5-35B-A3B-for-GTX1070-Inference-Engine
-install.bat --dir C:\ornith
+.\install.bat --dir C:\ornith
 ```
 
-- It downloads about 18 GB. If it stops, run the same command again, it resumes.
+- `.\` works in PowerShell and in cmd. In Git Bash write `./install.bat --dir 'C:\ornith'`.
+- It asks nothing, so you can run it unattended. **Start it in the background:** it downloads about 18 GB plus 3 GB of Python packages and takes 20 minutes to
+  over an hour, longer than most tools let a command run. Read its output from time to time: there is a line for each of the 40 layers.
+- Tell the user before you start: download size, duration, target folder, and that three icons and two OpenCode agents are added.
+- If it stops, run the same command again, it resumes.
 - Errors start with `ERROR:` and say what to do. Never delete files of the user to make room, ask.
 - `TO DO:` lines at the end are for the user: pass them on word for word.
-- Success: the last line starts with `Done.`
+- Success: exit code 0 and a last line that starts with `Done.` Failure: exit code 1 and a line with `ERROR:`
 - Options: `--port N`, `--python <python.exe>`, `--no-opencode`, `--no-icons`, `--no-test`.
 
 ## 3. Start and verify
@@ -42,10 +46,11 @@ at `http://127.0.0.1:8000/`. In OpenCode the user picks the agent `ornith`.
 
 ```bash
 powershell -ExecutionPolicy Bypass -File scripts\stop.ps1
-install.bat uninstall
+.\install.bat uninstall
 ```
 
-The uninstaller lists everything and asks first.
+The uninstaller lists everything and asks first. Show the list to the user. When they agree, run `.\install.bat uninstall --yes`.
+Do not use `scripts\dashboard.ps1` unattended, it may ask a question.
 
 ## Do not
 

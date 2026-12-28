@@ -5,7 +5,7 @@
 > VRAM, fixed matrices use 6-bit integers with dp4a, a draft layer writes a second token per pass, and the KV cache has 4 bits
 > (184,320 tokens). Needs 32 GB of RAM and 27 GB of disk space. A used GTX 1070 costs about $90 (November 2026).
 
-Install: `install.bat --dir C:\ornith`. Start: `Ornith start` on the desktop or `scripts\start.ps1`. Dashboard: `http://127.0.0.1:8000`.
+Install: `.\install.bat --dir C:\ornith`. Start: `Ornith start` on the desktop or `scripts\start.ps1`. Dashboard: `http://127.0.0.1:8000`.
 
 ## Docs
 
