@@ -3,138 +3,276 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ornith-serve</title>
+<title>Ornith</title>
 <style>
-:root { --bg:#f6f7f9; --card:#fff; --fg:#1d2330; --mute:#677086; --line:#e2e5ec; --acc:#2f6fed; --ok:#1f9d55; --warn:#c77c02; --bad:#d23c3c; }
-@media (prefers-color-scheme: dark) { :root { --bg:#14161b; --card:#1d2027; --fg:#e7e9ee; --mute:#9aa2b4; --line:#2c3039; --acc:#6e9bff; --ok:#3cc47c; --warn:#e3a535; --bad:#ff6b6b; } }
+:root { color-scheme: light; --bg:#eef2f1; --panel:#fbfdfc; --ink:#12262b; --soft:#55696e; --line:#d3dddb; --track:#dfe7e5; --write:#0a7394; --read:#c4571a; --ok:#1c7a4b; --bad:#b3261e; --on:#ffffff; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --bg:#0d1a1e; --panel:#13252a; --ink:#e6f0ef; --soft:#9db1b4; --line:#24393f; --track:#1f343a; --write:#45b4d6; --read:#f08a4b; --ok:#5cc48f; --bad:#ff8a80; --on:#0b1a1e; } }
 * { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-main { max-width:980px; margin:0 auto; padding:24px 16px 48px; }
-header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:18px; }
-h1 { font-size:22px; margin:0; } h2 { font-size:15px; margin:0 0 12px; color:var(--mute); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
-.pill { padding:3px 10px; border-radius:99px; font-size:13px; font-weight:600; background:var(--line); }
-.pill.ready { background:color-mix(in srgb, var(--ok) 18%, transparent); color:var(--ok); }
-.pill.busy { background:color-mix(in srgb, var(--acc) 18%, transparent); color:var(--acc); }
-.pill.loading, .pill.starting { background:color-mix(in srgb, var(--warn) 18%, transparent); color:var(--warn); }
-.pill.error { background:color-mix(in srgb, var(--bad) 18%, transparent); color:var(--bad); }
-.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(290px, 1fr)); gap:16px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
-.stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:12px; }
-.stat b { display:block; font-size:22px; } .stat span { color:var(--mute); font-size:13px; }
-.row { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px 12px; padding:9px 0; border-top:1px solid var(--line); }
-.row label { flex:1 1 160px; } .seg, .row input { flex-shrink:0; }
-.row:first-of-type { border-top:0; }
-.row label { font-weight:600; } .row small { display:block; color:var(--mute); font-weight:400; font-size:12.5px; }
-.seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
-.seg button { border:0; background:transparent; color:var(--fg); padding:6px 11px; cursor:pointer; font:inherit; font-size:13.5px; }
-.seg button.on { background:var(--acc); color:#fff; }
-input[type=number], input[type=password] { width:110px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); font:inherit; }
-input[type=range] { width:150px; }
-.mono { font-family:ui-monospace, Consolas, monospace; font-size:13px; }
-.url { display:flex; gap:8px; align-items:center; margin:6px 0; } .url code { flex:1; min-width:0; padding:6px 8px; background:var(--bg); border:1px solid var(--line); border-radius:8px; overflow-wrap:anywhere; }
-.url button, .btn { border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:8px; padding:6px 10px; cursor:pointer; font:inherit; font-size:13px; }
-.bar { height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin-top:8px; } .bar i { display:block; height:100%; background:var(--acc); width:0; transition:width .4s; }
-.note { color:var(--mute); font-size:13px; margin-top:8px; } #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--fg); color:var(--bg); padding:8px 14px; border-radius:8px; opacity:0; transition:opacity .3s; font-size:14px; }
-table { width:100%; border-collapse:collapse; font-size:14px; } td { padding:5px 0; border-top:1px solid var(--line); } td:last-child { text-align:right; color:var(--mute); }
+body { margin:0; background:var(--bg); color:var(--ink); font:13px/1.4 "Segoe UI", system-ui, sans-serif; }
+main { max-width:1500px; margin:0 auto; padding:12px 14px; display:grid; gap:10px; align-content:stretch; min-height:100vh; grid-template-areas:'now' 'cols' 'live' 'foot'; grid-template-rows:auto auto minmax(150px,1fr) auto; }
+#now { grid-area:now; } .cols { grid-area:cols; } #live { grid-area:live; } #foot { grid-area:foot; } #keybox { grid-area:live; align-self:start; }
+h1, h2, p, ol { margin:0; padding:0; }
+h2 { font-size:13px; font-weight:600; margin-bottom:8px; }
+.num { font-family:Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; font-variant-numeric:tabular-nums; }
+.soft { color:var(--soft); } .small { font-size:12px; }
+section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:11px 14px; min-width:0; }
+
+/* now */
+#now { display:grid; grid-template-columns:minmax(170px,auto) auto minmax(0,1fr); gap:0 28px; align-items:center; }
+#say { font-size:19px; font-weight:600; line-height:1.2; white-space:nowrap; }
+#say::before { content:""; display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--soft); margin-right:9px; vertical-align:1px; }
+#now[data-s=write] #say::before { background:var(--write); } #now[data-s=read] #say::before { background:var(--read); }
+#now[data-s=idle] #say::before { background:var(--ok); } #now[data-s=off] #say::before { background:var(--bad); }
+#detail { padding-left:19px; }
+.speed { display:flex; align-items:baseline; gap:6px; } .speed b { font-size:40px; font-weight:600; line-height:1; min-width:1.7ch; text-align:right; } .speed p { min-width:74px; }
+#spark { display:block; width:100%; height:44px; } .axis { display:flex; justify-content:space-between; margin-top:2px; }
+
+/* three columns */
+.cols { display:grid; grid-template-columns:minmax(0,.95fr) minmax(0,1.25fr) minmax(0,1.1fr); gap:10px; align-items:stretch; }
+.stack { display:grid; gap:10px; align-content:start; grid-template-rows:auto 1fr; min-width:0; }
+.lane + .lane, .mem + .mem { margin-top:11px; }
+.lane > div:first-child, .memhead { display:flex; justify-content:space-between; gap:10px; margin-bottom:4px; }
+.bar { height:9px; border-radius:5px; background:var(--track); display:flex; gap:2px; overflow:hidden; } .bar i { display:block; height:100%; transition:width .55s linear; }
+.w { background:var(--write); } .r { background:var(--read); } .k { background:color-mix(in srgb, var(--write) 42%, var(--track)); }
+.key { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:5px; }
+.legend { display:flex; flex-wrap:wrap; gap:1px 14px; margin-top:4px; }
+
+/* last answers */
+#recent { list-style:none; } #recent li { display:grid; grid-template-columns:40px 48px minmax(0,1fr) auto 46px; gap:10px; padding:4px 0; border-top:1px solid var(--line); align-items:baseline; } #recent li:first-child { border-top:0; padding-top:0; }
+#recent .res { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #recent .n { text-align:right; }
+
+@keyframes in { from { opacity:0; transform:translateY(-6px); } } #recent li.new { animation:in .35s ease-out; }
+
+/* settings */
+.set { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:34px; border-top:1px solid var(--line); } .set:first-of-type { border-top:0; }
+.set > span:first-child { font-weight:600; white-space:nowrap; } #hint { border-top:1px solid var(--line); padding-top:8px; min-height:44px; }
+.seg { display:flex; background:var(--track); border-radius:7px; padding:2px; gap:1px; width:186px; flex:none; }
+.seg button { flex:1 1 0; min-width:0; border:0; background:transparent; color:var(--ink); padding:3px 4px; border-radius:5px; cursor:pointer; font:inherit; font-size:12.5px; }
+.seg button:hover { background:color-mix(in srgb, var(--panel) 60%, transparent); } .seg button[aria-pressed=true] { background:var(--write); color:var(--on); font-weight:600; }
+input[type=range] { width:130px; accent-color:var(--write); margin:0; } .slide { display:flex; gap:8px; align-items:center; width:186px; justify-content:space-between; }
+input[type=number], input[type=password] { width:186px; padding:3px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); font:inherit; }
+
+/* live text */
+#live { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:18px; position:relative; }
+.now { display:flex; flex-direction:column; min-width:0; min-height:0; } .now + .now { border-left:1px solid var(--line); padding-left:18px; }
+.now h2 { display:flex; gap:8px; align-items:baseline; } .now h2 span { font-weight:400; }
+.flow { flex:1 1 0; min-height:0; overflow:hidden; position:relative; } .flow p { will-change:transform; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13.5px; line-height:1.5; max-width:110ch; }
+.flow:not(.short)::before { content:""; position:absolute; z-index:1; inset:0 0 auto; height:28px; background:linear-gradient(var(--panel), transparent); }
+.flow.thinking p { color:var(--soft); } .flow.tool p { font:12.5px/1.5 Consolas, monospace; }
+
+/* foot */
+#foot { display:flex; flex-wrap:wrap; gap:5px 20px; align-items:center; justify-content:space-between; padding:8px 14px; } #urls { display:flex; flex-wrap:wrap; gap:4px 16px; align-items:center; }
+code { font:12px Consolas, monospace; } .btn { border:1px solid var(--line); background:transparent; color:var(--ink); border-radius:6px; padding:2px 9px; cursor:pointer; font:inherit; } .btn:hover { border-color:var(--write); }
+:focus-visible { outline:2px solid var(--read); outline-offset:2px; }
+#toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:8px 14px; border-radius:8px; opacity:0; pointer-events:none; transition:opacity .2s; }
+[hidden] { display:none !important; }
+@media (max-height:760px) and (min-width:981px) { main { grid-template-rows:auto auto minmax(96px,1fr) auto; padding:8px 14px; gap:8px; } section { padding:8px 14px; } .set { min-height:29px; } #recent li:nth-child(n+11) { display:none; } #hint { min-height:26px; padding-top:5px; } #foot { padding:5px 14px; } }
+@media (max-width:980px) { .cols { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } .cols > :last-child { grid-column:1 / -1; } }
+@media (max-width:640px) { main { display:block; min-height:0; padding:8px; } #live { display:block; } .now { height:220px; } .now + .now { border-left:0; border-top:1px solid var(--line); padding:12px 0 0; margin-top:12px; } main > *, .cols > * { margin-bottom:8px; } .cols { display:block; } #now { grid-template-columns:1fr auto; gap:8px 12px; } #chart { grid-column:1 / -1; } .speed p { display:none; } .speed b { font-size:32px; } .set { min-height:42px; } .seg button { padding:7px 4px; } }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style>
 </head>
 <body>
 <main>
-  <header><h1>ornith-serve</h1><span id="state" class="pill">…</span><span id="what" class="note"></span></header>
-  <div class="card" id="loadcard" hidden><h2>Loading</h2><div id="loadwhat"></div><div class="bar"><i id="loadbar"></i></div></div>
-  <div class="card" style="margin-bottom:16px">
-    <div class="stats">
-      <div class="stat"><b id="toks">–</b><span>tok/s (last answer)</span></div>
-      <div class="stat"><b id="reqs">–</b><span>requests</span></div>
-      <div class="stat"><b id="cached">–</b><span>prompt tokens from cache</span></div>
-      <div class="stat"><b id="live">–</b><span>tokens in the engine</span></div>
-      <div class="stat"><b id="vram">–</b><span>VRAM: KV cache / experts</span></div>
-      <div class="stat"><b id="queue">–</b><span>waiting requests</span></div>
+  <section id="now" data-s="off">
+    <div><h1 id="say">…</h1><p id="detail" class="soft small"></p></div>
+    <div class="speed"><b id="tps" class="num">–</b><p class="soft small"><span data-t="unit"></span><br><span id="tpsnote"></span></p></div>
+    <div id="chart"><svg id="spark" preserveAspectRatio="none" viewBox="0 0 600 84" role="img"></svg><div class="axis soft small"><span id="ago"></span><span id="peak"></span><span data-t="nowt"></span></div></div>
+  </section>
+  <section id="keybox" hidden><h2 data-t="needkey"></h2><input type="password" id="key" aria-label="Key"> <button id="savekey" class="btn" data-t="use"></button></section>
+  <div class="cols">
+    <div class="stack">
+      <section><h2 data-t="convs"></h2><div id="lanes"></div></section>
+      <section><h2 data-t="memory"></h2>
+        <div class="mem"><div class="memhead"><span data-t="vram"></span><span id="vnum" class="num"></span></div><div class="bar" id="vbar"></div><div class="legend soft small" id="vleg"></div></div>
+        <div class="mem"><div class="memhead"><span data-t="parked"></span><span id="pnum" class="num"></span></div><div class="bar" id="pbar"></div><div class="legend soft small" id="pleg"></div></div>
+      </section>
     </div>
+    <section><h2 data-t="last"></h2><ol id="recent"></ol><p id="norecent" class="soft" data-t="none"></p></section>
+    <section id="settings"><h2 data-t="settings"></h2>
+        <div class="set" data-h="verify"><span data-t="verify"></span><div class="seg" data-key="verify"><button data-v="off" data-t="off"></button><button data-v="ask" data-t="ask"></button><button data-v="always" data-t="always"></button></div></div>
+        <div class="set" data-h="agents"><span data-t="agents"></span><div class="seg" data-key="agents" data-num><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div></div>
+        <div class="set" data-h="quality"><span data-t="turbo"></span><div class="seg" data-key="quality"><button data-v="exact" data-t="off"></button><button data-v="turbo" data-t="on"></button></div></div>
+        <div class="set" data-h="think"><span data-t="think"></span><div class="seg" data-key="think"><button data-v="true" data-t="on"></button><button data-v="false" data-t="off"></button></div></div>
+        <div class="set" data-h="snap_mode"><span data-t="snap"></span><div class="seg" data-key="snap_mode"><button data-v="exact" data-t="exact"></button><button data-v="packed" data-t="packed"></button></div></div>
+        <div class="set" data-h="langs"><span data-t="langs"></span><div class="seg" data-key="langs"><button data-v="auto" data-t="auto"></button><button data-v="all" data-t="all"></button><button data-v="latin" data-t="latin"></button></div></div>
+        <div class="set" data-h="ram"><span data-t="ram"></span><div class="slide"><input type="range" id="ram_gb" min="0.5" max="13.5" step="0.5" aria-label="RAM for the model"><span id="ramv" class="num"></span></div></div>
+        <div class="set" data-h="temp"><span data-t="temp"></span><input type="number" id="temperature" min="0" max="2" step="0.05" aria-label="Temperature"></div>
+        <div class="set" data-h="max"><span data-t="max"></span><input type="number" id="max_tokens" min="1" step="256" aria-label="Longest answer"></div>
+        <p id="hint" class="soft small"></p>
+    </section>
   </div>
-  <div class="grid">
-    <div class="card">
-      <h2>Settings (live)</h2>
-      <div class="row"><label>Quality<small>Exact = lossless. Fast −0.6 % / +26 % speed, Turbo −2 % / +42 %.</small></label>
-        <div class="seg" data-key="quality"><button data-v="exact">Exact</button><button data-v="fast">Fast</button><button data-v="turbo">Turbo</button></div></div>
-      <div class="row"><label>Thinking<small>default when a request does not say</small></label>
-        <div class="seg" data-key="think"><button data-v="true">On</button><button data-v="false">Off</button></div></div>
-      <div class="row"><label>Output scripts<small>auto: CJK/other scripts only once they appear</small></label>
-        <div class="seg" data-key="langs"><button data-v="auto">Auto</button><button data-v="all">All</button><button data-v="latin">Latin</button></div></div>
-      <div class="row"><label>Expert RAM <span id="ramv" class="mono"></span><small>pinned RAM, 0.5–13.5 GB; more = faster</small></label>
-        <input type="range" id="ram" min="0.5" max="13.5" step="0.5"></div>
-      <div class="row"><label>Temperature<small>default sampling temperature</small></label><input type="number" id="temperature" min="0" max="2" step="0.05"></div>
-      <div class="row"><label>Max answer tokens<small>default limit per answer</small></label><input type="number" id="max_tokens" min="1" step="256"></div>
-      <div class="note">Changes apply from the next request and last until the server restarts. For permanent defaults use the config file.</div>
-    </div>
-    <div class="card">
-      <h2>Connect</h2>
-      <div class="note">OpenAI-compatible base URL</div><div class="url"><code id="u-openai"></code><button data-copy="u-openai">Copy</button></div>
-      <div class="note">Anthropic-compatible base URL</div><div class="url"><code id="u-anth"></code><button data-copy="u-anth">Copy</button></div>
-      <div class="note">Ollama-compatible URL</div><div class="url"><code id="u-ollama"></code><button data-copy="u-ollama">Copy</button></div>
-      <div class="note">Model name: <span class="mono" id="model"></span> (any name is accepted)</div>
-      <div id="keybox" hidden style="margin-top:12px"><div class="note">This server needs an API key:</div>
-        <div class="url"><input type="password" id="key" placeholder="API key" style="flex:1;width:auto"><button id="savekey" class="btn">Use</button></div></div>
-    </div>
-    <div class="card">
-      <h2>Startup settings</h2>
-      <table id="fixed"></table>
-      <div class="note">Set with command-line options or <span class="mono">~/.ornith-serve/config.json</span>.</div>
-    </div>
-  </div>
+  <section id="live" aria-label="What is being written"></section>
+  <section id="foot"><div id="urls"></div><span id="fixed" class="soft small"></span></section>
 </main>
-<div id="toast"></div>
+<div id="toast" role="status"></div>
 <script>
+const T = { unit:'tokens/s', ago:s => s >= 175 ? '3 minutes ago' : s + ' seconds ago', nowt:'now', needkey:'This server needs its key', use:'Use key', convs:'Conversations', last:'Last answers', none:'Nothing yet. Every answer shows up here.', memory:'Memory', vram:'Graphics card', parked:'Remembered in RAM', settings:'Settings',
+  verify:'Check finished work', verify_p:'When an agent has built something: a second agent tries it out and reports what is broken.', off:'Off', on:'On', ask:'Ask me', always:'Always',
+  agents:'At the same time', agents_p:'2 is the best middle. With more, each one gets slower and all together hardly faster.', turbo:'Turbo', turbo_p:'About 15 % faster, but solved 83 instead of 89 % of our programming tasks.', more:'More settings',
+  think:'Thinking', think_p:'For programs that do not say it themselves.', hint:'Point at a setting to see what it does. Changes apply to the next answer.', ram:'RAM for the model', ram_p:'More is faster.', snap:'Saving conversations', snap_p:'Packed needs 40 % of the space and costs 1 to 2 % quality.', exact:'Exact', packed:'Packed',
+  langs:'Scripts', langs_p:'Auto adds Chinese and others once they appear.', auto:'Auto', all:'All', latin:'Latin', temp:'Temperature', temp_p:'Higher is more varied. 0.6 is the default.', max:'Longest answer', max_p:'In tokens, thinking included.',
+  connect:'Connect', connect_p:'OpenCode is already set up by the installer. For anything else, use one of these addresses.', copy:'Copy', copied:'Copied', saved:'Saved', kept:'Saved, stays after a restart', failed:'Not saved: ',
+  s_off:'Server is off', d_off:'Start it with "Ornith start" on the desktop.', s_load:'Loading the model', s_idle:'Ready', d_idle:'Waiting for a message.', s_read:'Reading', s_write:'Writing', s_both:'Reading and writing', s_err:'Something is wrong',
+  wait:n => n + (n === 1 ? ' request waits' : ' requests wait'), live:'right now', lastv:'last answer', peak:v => 'highest ' + v, free:'Free', idle:'finished, still at hand', reading:'reads', writing:'writes', of:'of', tok:'tokens', kv:'Conversations', ex:'Experts at hand', rest:'Everything else',
+  lv:{ thinking:'thinks', tool:'uses a tool', writing:'answers', done:'last answer', reading:'reads', wait:'Here you see what Ornith is writing, word by word.' }, h:['When','Who','Read','','Written','Speed','Result'], agent:'Agent', helper:'Helper', chat:'Chat', known:'known', done:'done', length:'cut off: too long', cancelled:'stopped', f:{ ctx:'Longest conversation', snaps:'Saved on disk', img:'Largest image', key:'Key', ver:'Version', words:'words', yes:'needed', no:'none' } };
 const $ = id => document.getElementById(id);
+for (const e of document.querySelectorAll('[data-t]')) e.textContent = T[e.dataset.t];
+const nf = (x, d = 0) => (+x || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }), gb = x => nf(x, 1) + ' GB';
+const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
 let key = ''; try { key = localStorage.getItem('ornith-key') || ''; } catch (e) {}
-let editing = false, last = null;
-function hdr() { return key ? { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' }; }
-function toast(t) { const e = $('toast'); e.textContent = t; e.style.opacity = 1; clearTimeout(e._t); e._t = setTimeout(() => e.style.opacity = 0, 1800); }
-function gb(x) { return x == null ? '–' : (+x).toFixed(1); }
-async function status() {
-  let r;
-  try { r = await fetch('/ornith/status', { headers: hdr() }); } catch (e) { $('state').textContent = 'offline'; $('state').className = 'pill error'; return; }
-  if (r.status === 401) { $('keybox').hidden = false; $('state').textContent = 'API key needed'; return; }
-  const s = await r.json(); last = s;
-  $('state').textContent = s.state; $('state').className = 'pill ' + s.state;
-  $('what').textContent = s.what || '';
-  const loading = s.state === 'loading' || s.state === 'starting' || (s.state === 'busy' && s.total > 0);
-  $('loadcard').hidden = !loading;
-  if (loading) { $('loadwhat').textContent = s.what + (s.total ? ` (${s.done} / ${s.total})` : ''); $('loadbar').style.width = s.total ? (100 * s.done / s.total) + '%' : '15%'; }
-  $('toks').textContent = s.last_tok_s ?? '–'; $('reqs').textContent = s.requests ?? 0;
-  $('cached').textContent = s.prompt_tokens ? Math.round(100 * s.cached_tokens / s.prompt_tokens) + ' %' : '–';
-  $('live').textContent = s.live_tokens ?? '–'; $('vram').textContent = s.vram_kv_gb != null ? `${gb(s.vram_kv_gb)} / ${gb(s.vram_experts_gb)} GB` : '–';
-  $('queue').textContent = s.queue ?? 0; $('model').textContent = s.model;
-  const base = location.origin;
-  $('u-openai').textContent = base + '/v1'; $('u-anth').textContent = base; $('u-ollama').textContent = base;
-  if (!editing) {
-    for (const seg of document.querySelectorAll('.seg')) for (const b of seg.children) b.classList.toggle('on', String(s[seg.dataset.key]) === b.dataset.v);
-    $('ram').value = s.ram_gb; $('ramv').textContent = s.ram_gb + ' GB'; $('temperature').value = s.temperature; $('max_tokens').value = s.max_tokens;
+const hdr = () => ({ 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) });
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const hist = []; let prev = null, held = 0, ctxMax = 184320;      // hist: [time, tokens per second written, reading?]
+
+function toast(t) { const e = $('toast'); e.textContent = t; e.style.opacity = 1; clearTimeout(e._t); e._t = setTimeout(() => e.style.opacity = 0, 2200); }
+
+function measure(s, lanes) {                                       // speed right now: what the writing conversations grew since the last look
+  const now = performance.now() / 1e3, cur = { now, n: {} }; let v = null;
+  for (const l of lanes) if (l.state === 'generating') cur.n[l.id] = l.tokens;
+  if (prev) { let sum = 0, any = false; for (const k in cur.n) if (k in prev.n && cur.n[k] >= prev.n[k]) { sum += cur.n[k] - prev.n[k]; any = true; } if (any) v = sum / (now - prev.now); }
+  prev = cur; hist.push([now, v, lanes.some(l => l.state === 'reading')]); while (hist.length && hist[0][0] < now - 180) hist.shift();
+  const near = hist.filter(h => h[0] > now - 5 && h[1] != null); return near.length && v != null ? near.reduce((a, h) => a + h[1], 0) / near.length : null;
+}
+
+// Numbers count through all values on their way, half a second for each change
+const nums = new Map();
+function num(el, to, fmt = nf) {
+  let n = nums.get(el); if (!n) nums.set(el, n = { v: null }); n.fmt = fmt; if (n.to === to) return;
+  if (n.v == null || calm.matches || document.hidden) n.v = to; n.from = n.v; n.to = to; n.t = performance.now(); if (n.v === to) el.textContent = fmt(to);
+}
+function count(t) {
+  for (const [el, n] of nums) { if (!el.isConnected) { nums.delete(el); continue; } if (n.v === n.to) continue;
+    const k = Math.min(1, (t - n.t) / 550); n.v = k === 1 ? n.to : n.from + (n.to - n.from) * k; const s = n.fmt(n.v); if (el.textContent !== s) el.textContent = s; }
+}
+
+// The chart runs on all the time. It is drawn a little behind, so that the next point is already known and the line grows evenly
+$('spark').innerHTML = '<line x1="0" x2="600" y1="83.5" y2="83.5" stroke="var(--line)"/><path id="c-area" fill="var(--write)" opacity=".14"/><path id="c-line" fill="none" stroke="var(--write)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><path id="c-read" fill="none" stroke="var(--read)" stroke-width="4"/>';
+let cMax = 60, cSpan = 8, cLast = 0;
+function chart(t) {
+  if (t - cLast < 30 || !hist.length) return; const dt = Math.min(.2, (t - cLast) / 1e3); cLast = t;
+  const now = t / 1e3 - .7, ease = calm.matches ? 1 : Math.min(1, dt * 4); let top = 60; for (const h of hist) if (h[1] > top) top = h[1];
+  cMax += (top - cMax) * ease; cSpan += (Math.min(180, Math.max(8, now - hist[0][0])) - cSpan) * ease;
+  const x = s => (600 - (now - s) / cSpan * 600).toFixed(1), y = v => (82 - v / cMax * 76).toFixed(1); let line = '', area = '', read = '', run = [];
+  const flush = () => { if (run.length > 1) { line += 'M' + run.join('L'); area += 'M' + run[0].split(',')[0] + ',84L' + run.join('L') + 'L' + run[run.length - 1].split(',')[0] + ',84Z'; } run = []; };
+  for (let i = 0; i < hist.length; i++) { const h = hist[i], n = hist[i + 1]; if (h[0] > now) break; const end = n ? Math.min(n[0], now) : now;
+    if (h[2]) read += `M${x(h[0])},82H${x(end)}`;
+    if (h[1] == null) { flush(); continue; } run.push(x(h[0]) + ',' + y(h[1]));
+    if (n && n[0] > now && n[1] != null) run.push(x(now) + ',' + y(h[1] + (n[1] - h[1]) * (now - h[0]) / (n[0] - h[0]))); }
+  flush(); $('c-line').setAttribute('d', line); $('c-area').setAttribute('d', area); $('c-read').setAttribute('d', read);
+}
+function spark() {
+  const top = Math.max(0, ...hist.map(h => h[1] || 0)), reads = hist.some(h => h[2]), sig = Math.round(top) + '|' + reads; $('ago').textContent = T.ago(Math.round(cSpan));
+  if (spark.sig !== sig) { spark.sig = sig; $('peak').innerHTML = `<i class="key w"></i>${T.writing}` + (reads ? ` &nbsp; <i class="key r"></i>${T.reading}` : '') + (top ? ' &nbsp; ' + T.peak(nf(top)) : ''); }
+}
+
+// The server is asked twice a second. In between the text runs on evenly, letter by letter, at the speed at which it is really written
+const runs = new Map();
+function feed(f, text, whole) {                                    // f: the box, text: the end of the answer as the server knows it
+  let r = runs.get(f); if (!r) { runs.set(f, r = { all: '', shown: 0, y: 0, rate: 0, node: document.createTextNode('') }); f.firstChild.replaceChildren(r.node); }
+  if (text === r.last) return; r.last = text;
+  let at = -1, cut = 0;                                            // where the new text goes on from the known one
+  for (const back of [0, 40, 160, 500]) { const end = r.all.length - back, a = r.all.slice(Math.max(0, end - 48), end); if (a.length < 24) break; at = text.lastIndexOf(a); if (at >= 0) { at += a.length; cut = end; break; } }
+  if (at >= 0) r.all = r.all.slice(0, cut) + text.slice(at);
+  else if (r.all && text.startsWith(r.all)) r.all = text;
+  else { r.all = text; r.shown = whole || text.length > 400 ? text.length : 0; r.y = 0; r.fresh = true; }      // another answer
+  if (r.all.length > 6000) { const d = r.all.length - 4000; r.all = r.all.slice(d); r.shown = Math.max(0, r.shown - d); r.fresh = true; }
+  r.shown = Math.min(r.shown, r.all.length); if (whole || calm.matches || document.hidden) r.shown = r.all.length;
+}
+let t0 = performance.now();
+function frame(t) {
+  const dt = Math.min(.1, (t - t0) / 1e3); t0 = t; count(t); chart(t);
+  for (const [f, r] of runs) {
+    if (!f.isConnected) { runs.delete(f); continue; }
+    const left = r.all.length - r.shown, want = left / .65;          // the rest shall be out when the next piece arrives
+    r.rate += (want - r.rate) * Math.min(1, dt * 6); if (left > 0) r.shown = Math.min(r.all.length, r.shown + Math.max(r.rate, 12) * dt);
+    const s = r.all.slice(0, Math.floor(r.shown)); if (r.node.data !== s) { if (!r.fresh && s.startsWith(r.node.data)) r.node.appendData(s.slice(r.node.data.length)); else r.node.data = s; }
+    const p = f.firstChild, over = Math.max(0, p.offsetHeight - f.clientHeight);
+    r.y = r.fresh || calm.matches ? over : r.y + (over - r.y) * Math.min(1, dt * 9); if (Math.abs(over - r.y) < .3) r.y = over; r.fresh = false;
+    p.style.transform = `translateY(${-r.y.toFixed(1)}px)`; f.classList.toggle('short', over < 2);
   }
-  const f = [['Context', s.ctx_max + ' tokens'], ['Prefix cache', s.cache ? 'on' : 'off'], ['RAM park', s.park_gb + ' GB, ' + (s.parked || []).length + ' parked'],
-             ['Disk snapshots', s.snapshots_on ? s.snapshots + ' stored, cap ' + s.snap_cap_gb + ' GB' : 'off'], ['Max image size', (s.max_image_pixels / 1e6).toFixed(1) + ' MP'],
-             ['Listening on', s.host + ':' + s.port], ['API key', s.api_key ? 'required' : 'none'], ['Version', s.version]];
-  $('fixed').innerHTML = f.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+function flow(s, lanes) {                                         // the text of every running answer; a conversation that still reads shows how far it is
+  const live = s.live || [], own = lanes.filter(l => l.state === 'reading' || l.state === 'generating');
+  const rows = own.length > 1 ? own.map(l => { const t = live.find(x => l.id.endsWith(x.id)); return l.state === 'reading' || !t ? { kind: 'reading', text: '', l } : { ...t, l }; }) : live.length && !(own[0] && own[0].state === 'reading') ? live.slice(-1) : own.length ? [{ kind: 'reading', text: '', l: own[0] }] : [];
+  const box = $('live'); while (box.children.length > Math.max(1, rows.length)) box.lastChild.remove();
+  while (box.children.length < Math.max(1, rows.length)) box.insertAdjacentHTML('beforeend', '<div class="now"><h2></h2><div class="flow"><p></p></div></div>');
+  (rows.length ? rows : [{ kind: 'wait', text: '' }]).forEach((x, i) => { const n = box.children[i], h = n.firstChild, f = n.lastChild, p = f.firstChild, k = x.kind;
+    h.innerHTML = k === 'wait' ? '' : (rows.length > 1 ? `${i + 1}. ` : '') + (k === 'done' ? 'Last answer' : 'Ornith ' + T.lv[k]) + (k === 'reading' && x.l && x.l.goal ? ` <span class="soft num">${nf(100 * x.l.tokens / x.l.goal)} %</span>` : '');
+f.className = 'flow ' + (k === 'wait' ? 'thinking' : k); feed(f, k === 'wait' ? T.lv.wait : x.text, k === 'wait' || k === 'done'); });
+}
+
+function bar(el, parts) {                                          // the same elements stay, so the width can glide
+  while (el.children.length > parts.length) el.lastChild.remove(); while (el.children.length < parts.length) { const i = document.createElement('i'); i.style.width = 0; el.append(i); el.offsetWidth; }
+  parts.forEach(([c, share], i) => { el.children[i].className = c; el.children[i].style.width = Math.max(0, Math.min(100, share * 100)).toFixed(2) + '%'; });
+}
+
+function show(s) {
+  ctxMax = s.ctx_max || ctxMax;
+  const loading = s.state === 'loading' || s.state === 'starting', busy = s.state === 'busy';
+  let lanes = (s.slots || []).map(v => ({ id: 's' + v.slot + (v.request || ''), tokens: v.tokens, goal: v.prompt_tokens, state: v.state }));
+  if (!lanes.length) lanes = [{ id: 'main', tokens: s.live_tokens || 0, goal: s.total, state: busy ? (s.what === 'generating' ? 'generating' : 'reading') : s.live_tokens ? 'idle' : 'free' }];
+  const v = measure(s, lanes), reads = lanes.filter(l => l.state === 'reading').length, writes = lanes.filter(l => l.state === 'generating').length;
+  const mode = s.state === 'error' ? 'off' : loading ? 'read' : writes ? 'write' : reads ? 'read' : 'idle'; $('now').dataset.s = mode;
+  $('say').textContent = s.state === 'error' ? T.s_err : loading ? T.s_load : writes && reads ? T.s_both : writes ? T.s_write : reads ? T.s_read : T.s_idle;
+  const waits = Math.max(0, (s.queue || 0) - reads - writes);
+  $('detail').textContent = loading || s.state === 'error' ? (s.what || '') + (s.total ? ` (${nf(s.done)} ${T.of} ${nf(s.total)})` : '') : waits ? T.wait(waits) : mode === 'idle' ? T.d_idle : '';
+  if (v != null) held = v;
+  const speed = v != null ? v : s.last_tok_s; if (speed) num($('tps'), Math.round(speed), x => nf(x)); else { nums.delete($('tps')); $('tps').textContent = '–'; } $('tpsnote').textContent = v != null ? T.live : s.last_tok_s ? T.lastv : '';
+  spark();
+
+  const L = $('lanes'); while (L.children.length > lanes.length) L.lastChild.remove();
+  while (L.children.length < lanes.length) L.insertAdjacentHTML('beforeend', '<div class="lane"><div><span></span><span class="num soft"><span></span><span></span></span></div><div class="bar"></div></div>');
+  lanes.forEach((l, i) => { const [head, b] = L.children[i].children, [name, size] = head.children, r = l.state === 'reading', free = l.state === 'free', w = l.state === 'generating';
+    name.textContent = `${i + 1}. ` + (free ? T.free : r ? `${T.reading} ${nf(l.goal)} ${T.tok}` : w ? T.writing : T.idle);
+    if (free) { nums.delete(size.firstChild); size.firstChild.textContent = size.lastChild.textContent = ''; } else { num(size.firstChild, l.tokens); size.lastChild.textContent = ' / ' + nf(ctxMax); }
+    bar(b, free ? [] : [[r ? 'r' : w ? 'w' : 'k', l.tokens / ctxMax], ...(r ? [['k', Math.max(0, l.goal - l.tokens) / ctxMax]] : [])]); });
+  flow(s, lanes);
+
+  const kv = s.vram_kv_gb, ex = s.vram_experts_gb;
+  if (ex != null) { const all = s.vram_total_gb || 8, used = s.vram_used_gb || kv + ex, rest = Math.max(0, used - kv - ex), parts = [['w', ex, T.ex], ['r', kv, T.kv], ['k', rest, T.rest]].filter(p => p[1] >= .05);
+    num($('vnum'), used, x => nf(x, 1) + ' / ' + gb(all)); bar($('vbar'), parts.map(p => [p[0], p[1] / all])); const sig = parts.map(p => p[0]).join(); if ($('vleg').dataset.s !== sig) { $('vleg').dataset.s = sig; $('vleg').innerHTML = parts.map(p => `<span><i class="key ${p[0]}"></i>${p[2]} <span></span></span>`).join(''); } parts.forEach((p, i) => num($('vleg').children[i].lastChild, p[1], gb)); }
+  else { nums.delete($('vnum')); $('vnum').textContent = '–'; $('vbar').innerHTML = ''; $('vleg').textContent = ''; delete $('vleg').dataset.s; }
+  const p = s.parked || []; num($('pnum'), s.parked_gb || 0, x => nf(x, 1) + ' / ' + gb(s.park_gb)); bar($('pbar'), [['w', (s.parked_gb || 0) / (s.park_gb || 1)]]);
+  $('pleg').textContent = p.length ? p.slice().sort((a, b) => b - a).slice(0, 4).map(n => nf(n)).join(' · ') + (p.length > 4 ? ' · …' : '') + ' ' + T.tok : '';
+
+  const rec = (s.recent || []).slice().reverse().slice(0, 13); $('norecent').hidden = !!rec.length;
+  const newest = rec.length ? rec[0].id + rec.length : ''; if (show.newest !== newest) { const first = show.newest === undefined; show.newest = newest;
+  $('recent').innerHTML = rec.map((a, i) => { const share = a.prompt ? Math.round(100 * a.cached / a.prompt) : 0, res = a.tools && a.tools.length ? esc([...new Set(a.tools)].map(x => { const n = a.tools.filter(y => y === x).length; return n > 1 ? x + ' ×' + n : x; }).join(', ')) : T[a.finish === 'stop' ? 'done' : a.finish] || esc(a.finish);
+    return `<li${i || first ? '' : ' class="new"'} title="${nf(a.prompt)} tokens read, ${share} % already known. Wrote ${nf(a.tokens)}, thinking ${nf(a.think)}."><span class="num soft">${new Date(a.at * 1e3).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span><span>${T[a.who] || esc(a.who)}</span><span class="res">${res}</span><span class="n num soft">${nf(a.prompt)} → ${nf(a.tokens)}</span><span class="n num">${nf(a.tokens / Math.max(.05, a.write_s))}/s</span></li>`; }).join(''); }
+
+  if (!editing) {
+    for (const g of document.querySelectorAll('.seg')) for (const b of g.children) b.setAttribute('aria-pressed', String(s[g.dataset.key]) === b.dataset.v);
+    for (const id of ['ram_gb', 'temperature', 'max_tokens']) $(id).value = s[id]; $('ramv').textContent = gb(s.ram_gb);
+  }
+  $('fixed').textContent = `${s.snapshots_on ? nf(s.snapshots) + ' conversations on disk · ' : ''}v${s.version}`;
+}
+
+let editing = false;
+async function status() {
+  let r; try { r = await fetch('/ornith/status', { headers: hdr() }); } catch (e) { $('now').dataset.s = 'off'; $('say').textContent = T.s_off; $('detail').textContent = T.d_off; document.querySelector('.speed').hidden = true; document.querySelector('.cols').hidden = $('chart').hidden = $('live').hidden = true; prev = null; hist.length = 0; return; }
+  if (r.status === 401) { $('keybox').hidden = false; $('say').textContent = T.needkey; return; }
+  $('keybox').hidden = true; document.querySelector('.cols').hidden = $('chart').hidden = $('live').hidden = document.querySelector('.speed').hidden = false; show(await r.json());
 }
 async function set(body) {
-  const r = await fetch('/ornith/config', { method: 'POST', headers: hdr(), body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
-  toast(r.ok ? 'Saved' : 'Error: ' + ((j.error && j.error.message) || r.status));
+  try { const r = await fetch('/ornith/config', { method: 'POST', headers: hdr(), body: JSON.stringify(body) }), j = await r.json().catch(() => ({}));
+    toast(r.ok ? (['verify', 'agents', 'snap_mode'].some(k => k in body) ? T.kept : T.saved) : T.failed + ((j.error && j.error.message) || r.status)); } catch (e) { toast(T.s_off); }
   editing = false; status();
 }
-for (const seg of document.querySelectorAll('.seg')) seg.addEventListener('click', e => {
-  const v = e.target.dataset.v; if (v == null) return;
-  set({ [seg.dataset.key]: v === 'true' ? true : v === 'false' ? false : v });
-});
-$('ram').addEventListener('input', () => { editing = true; $('ramv').textContent = $('ram').value + ' GB'; });
-$('ram').addEventListener('change', () => set({ ram_gb: +$('ram').value }));
-for (const id of ['temperature', 'max_tokens']) {
-  $(id).addEventListener('focus', () => editing = true);
-  $(id).addEventListener('change', () => set({ [id]: +$(id).value }));
-}
-document.addEventListener('click', e => { const id = e.target.dataset && e.target.dataset.copy; if (id) { navigator.clipboard.writeText($(id).textContent); toast('Copied'); } });
-$('savekey').addEventListener('click', () => { key = $('key').value; try { localStorage.setItem('ornith-key', key); } catch (e) {} $('keybox').hidden = true; status(); });
-status(); setInterval(status, 2000);
+for (const g of document.querySelectorAll('.seg')) { g.setAttribute('role', 'group'); g.setAttribute('aria-label', g.parentElement.firstElementChild.textContent);
+  g.addEventListener('click', e => { const v = e.target.dataset.v; if (v != null) set({ [g.dataset.key]: v === 'true' ? true : v === 'false' ? false : 'num' in g.dataset ? +v : v }); }); }
+$('ram_gb').addEventListener('input', e => { editing = true; $('ramv').textContent = gb(e.target.value); });
+for (const id of ['ram_gb', 'temperature', 'max_tokens']) { $(id).addEventListener('focus', () => editing = id !== 'ram_gb'); $(id).addEventListener('blur', () => editing = false); $(id).addEventListener('change', e => set({ [id]: +e.target.value })); }
+$('urls').innerHTML = `<b>${T.connect}</b>` + [['OpenCode, Google', '/v1beta'], ['OpenAI', '/v1'], ['Anthropic, Ollama', '']].map(([n, p]) => `<span><span class="soft">${n}</span> <code>${location.origin + p}</code> <button class="btn">${T.copy}</button></span>`).join('');
+const hint = k => $('hint').textContent = k ? T[({ quality: 'turbo', snap_mode: 'snap' }[k] || k) + '_p'] : T.hint; hint();
+for (const e of document.querySelectorAll('.set')) for (const ev of ['pointerenter', 'focusin', 'click']) e.addEventListener(ev, () => hint(e.dataset.h));
+$('settings').addEventListener('pointerleave', () => hint());
+$('urls').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') { navigator.clipboard.writeText(e.target.parentElement.querySelector('code').textContent); toast(T.copied); } });
+$('savekey').addEventListener('click', () => { key = $('key').value; try { localStorage.setItem('ornith-key', key); } catch (e) {} status(); });
+status(); setInterval(status, 500);
 </script>
 </body>
 </html>

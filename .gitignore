@@ -1,13 +1,12 @@
-# machine-specific, written by the installer
+# machine-specific, written by the installer and the server
 install.json
-start-ornith.bat
+state/
 .tools/
-# test and benchmark output
-test_real.json
-tests/test_real.json
-bench_tail.json
+# test output
+*.log
 __pycache__/
 *.pyc
 # never commit weights
 *.safetensors
 *.bin
+*.pt

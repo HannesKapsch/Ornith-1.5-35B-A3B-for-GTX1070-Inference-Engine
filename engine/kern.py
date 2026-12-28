@@ -27,6 +27,7 @@ _SRC = r'''
 #ifndef WIN
 #define WIN 2048
 #endif
+//@KV4_COMMON
 #ifndef RING
 #define RING (WIN + 4096)
 #endif
@@ -363,7 +364,7 @@ extern "C" __global__ void rgemv2(const long long* __restrict__ wptr, const long
 // Bit-identical to rgemv2 (FMT 0, PRE 0): warp kp computes the group sums p_u of the groups u = kp*NGP .. (it uses the same lane ->
 // group mapping g = lane + 32*u), parks p_u and the group scale in shared memory, and one warp per row then runs the same fma chain
 // over u = 0..NG-1 and the same warp_sum. Each thread holds only NG/SPL groups of x -> ~40 instead of 118 registers -> 3x the warps
-// per SM (the fast GEMV is limited by loads in flight, not by arithmetic; internal benchmark).
+// per SM (the fast GEMV is limited by loads in flight, not by arithmetic; bench/mb_splitk.py).
 #ifndef SPL
 #define SPL 4
 #endif
@@ -597,7 +598,11 @@ extern "C" __global__ void attn_prep(const float* __restrict__ qf, const float* 
     const float* __restrict__ qn, const float* __restrict__ kn, const float* __restrict__ cosT, const float* __restrict__ sinT,
     const long long* __restrict__ pos_p, float* __restrict__ qr, float* __restrict__ gate,
     void* __restrict__ Kc, void* __restrict__ Vc, __half* __restrict__ Ks, __half* __restrict__ Vs, int maxT, float eps,
-    __half* __restrict__ Kr, __half* __restrict__ Vr, const int* __restrict__ rp)
+    __half* __restrict__ Kr, __half* __restrict__ Vr, const int* __restrict__ rp
+#if KV4
+    , const float* __restrict__ st
+#endif
+    )
 {
   __shared__ float xs[256];
   __shared__ float red[33];
@@ -616,10 +621,18 @@ extern "C" __global__ void attn_prep(const float* __restrict__ qf, const float* 
     float c = cosT[rpos * 32 + i], s = sinT[rpos * 32 + i];
     x = t < 32 ? xs[t] * c - xs[t + 32] * s : xs[t] * c + xs[t - 32] * s;
   }
+#if KV4
+  x = had32(x);
+#endif
   if (isq) { qr[h * 256 + t] = x; return; }
   float v = kv[512 + h * 256 + t];
   size_t base = KROW(h, pos) * 256 + t;
-#if KV8
+#if KV4
+  v = had32((v - st[h * 768 + t]) * st[h * 768 + 256 + t]);
+  store4(x, v, (unsigned*)Kc + KROW(h, pos) * 32, (unsigned*)Vc + KROW(h, pos) * 32, Ks + SROW(h, pos) * 4, Vs + SROW(h, pos) * 4);
+  size_t rb = ((size_t)h * RING + (pos % RING)) * 256 + t;
+  Kr[rb] = __float2half(x); Vr[rb] = __float2half(v);
+#elif KV8
   // one scale per 32 dims (= one warp) so outlier channels do not crush the others
   float ka = warp_max(fabsf(x)), va = warp_max(fabsf(v));
   // scales stored as fp16; quantise with the rounded scale so the stored scale is exact
@@ -638,8 +651,15 @@ extern "C" __global__ void attn_prep(const float* __restrict__ qf, const float* 
 
 // flash decoding, head_dim 256, GQA group 8: grid (2 kv heads, nsplit) x 256 threads (8 warps = 8 q heads)
 #define CH 64
-__device__ __forceinline__ void load8(const void* base, size_t idx, int lane, float* o) {
-#if KV8
+#if KV4
+#define SIX(g, t) (SROW(g, t) * 4 + (lane >> 3))
+#else
+#define SIX(g, t) (SROW(g, t) * 8 + (lane >> 2))
+#endif
+__device__ __forceinline__ void load8(const void* base, size_t idx, int lane, float* o) {      // idx = row * 256
+#if KV4
+  nib8(((const unsigned*)base)[idx / 8 + lane], o);
+#elif KV8
   uint2 q = *((const uint2*)((const signed char*)base + idx) + lane);
   const signed char* c = (const signed char*)&q;
 #pragma unroll
@@ -682,7 +702,7 @@ extern "C" __global__ void attn_partial(const float* __restrict__ qr, const void
       float kk[8]; load8(Kc, KROW(g, t) * 256, lane, kk);
 #pragma unroll
       for (int i = 0; i < 8; i++) d = fmaf(q[i], kk[i], d);
-      d *= __half2float(Ks[SROW(g, t) * 8 + (lane >> 2)]);
+      d *= __half2float(Ks[SIX(g, t)]);
     }
 #else
     { float kk[8]; load8(Kc, KROW(g, t) * 256, lane, kk);
@@ -706,7 +726,7 @@ extern "C" __global__ void attn_partial(const float* __restrict__ qr, const void
     float p = sc[w][t - t0];
 #if KV8
     if (t >= T - WIN) load8h(Vr + ((size_t)g * RING + (t % RING)) * 256, lane, vv);
-    else { load8(Vc, KROW(g, t) * 256, lane, vv); p *= __half2float(Vs[SROW(g, t) * 8 + (lane >> 2)]); }
+    else { load8(Vc, KROW(g, t) * 256, lane, vv); p *= __half2float(Vs[SIX(g, t)]); }
 #else
     load8(Vc, KROW(g, t) * 256, lane, vv);
 #endif
@@ -1415,7 +1435,11 @@ extern "C" __global__ void __launch_bounds__(256, 2) attn_partial8(const float* 
   __shared__ __align__(16) float sc[8][16];
   const int g = blockIdx.x, sp = blockIdx.y, lane = threadIdx.x & 31, w = threadIdx.x >> 5;
   const int hg = w & 1, kq = w >> 1;
+#if KV4                                        // only the exact window: 8 splits counted from its first token
+  const int T = (int)pos_p[0] + 1, T0 = max(0, T - WIN) + sp * CH * SUB;
+#else
   const int T = (int)pos_p[0] + 1, T0 = sp * CH * SUB;
+#endif
   if (T0 >= T) return;
   float q[4][8];
 #pragma unroll
@@ -1434,7 +1458,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) attn_partial8(const float* 
     const int t0 = T0 + sub * CH;
     if (t0 >= T) break;
     const int t1 = min(t0 + CH, T), n = t1 - t0;
-#if KV8
+#if KV8 && !KV4
     const bool staged = t1 - 1 < T - WIN;
 #else
     const bool staged = false;
@@ -1584,7 +1608,11 @@ extern "C" __global__ void __launch_bounds__(256, 2) attn_partial8(const float* 
 // attn_combine5: merge the partials of attn_partial5 (CH*SUB tokens each); 16 heads x 256 dims, splits in parallel chunks
 extern "C" __global__ void attn_combine5(const long long* __restrict__ pos_p, const float* __restrict__ pm,
     const float* __restrict__ pl, const float* __restrict__ pacc, const float* __restrict__ gate,
-    float* __restrict__ out, int nsplit)
+    float* __restrict__ out, int nsplit
+#if KV4
+    , const float* __restrict__ st
+#endif
+    )
 {
   const int h = blockIdx.x, d = threadIdx.x;
   const int ns = ((int)pos_p[0] + 1 + CH * SUB - 1) / (CH * SUB);
@@ -1598,12 +1626,19 @@ extern "C" __global__ void attn_combine5(const long long* __restrict__ pos_p, co
     den += c * pl[o];
   }
   float gg = gate[h * 256 + d];
+#if KV4
+  num = had32(num / den) * st[(h >> 3) * 768 + 512 + d] + st[(h >> 3) * 768 + d]; den = 1.f;
+#endif
   out[h * 256 + d] = num / den * (1.f / (1.f + __expf(-gg)));
 }
 
 extern "C" __global__ void attn_combine(const long long* __restrict__ pos_p, const float* __restrict__ pm,
     const float* __restrict__ pl, const float* __restrict__ pacc, const float* __restrict__ gate,
-    float* __restrict__ out, int nsplit)
+    float* __restrict__ out, int nsplit
+#if KV4
+    , const float* __restrict__ st
+#endif
+    )
 {
   const int h = blockIdx.x, d = threadIdx.x;
   const int ns = ((int)pos_p[0] + 1 + CH - 1) / CH;
@@ -1617,9 +1652,13 @@ extern "C" __global__ void attn_combine(const long long* __restrict__ pos_p, con
     den += c * pl[o];
   }
   float gg = gate[h * 256 + d];
+#if KV4
+  num = had32(num / den) * st[(h >> 3) * 768 + 512 + d] + st[(h >> 3) * 768 + d]; den = 1.f;
+#endif
   out[h * 256 + d] = num / den * (1.f / (1.f + __expf(-gg)));
 }
 
+//@KV4_LONG
 // ---------------------------------------------------------------- MoE router (+ shared expert gate, adaptive k)
 // one block of 256 threads (= experts). Expert blob layout: see engine (offsets passed in).
 // Outputs: weights w[0..k), w[k] = sigmoid(shared gate); routes[8] (-1 padded); counts[0] = 2*(k+1), counts[1] = k+1
@@ -2104,6 +2143,8 @@ extern "C" __global__ void silu_mul(const float* __restrict__ gu, float* __restr
   h[i] = g / (1.f + __expf(-g)) * u;
 }
 '''
+from kv4 import COMMON, LONG                              # 4-bit K / V (KVB=4)
+_SRC = _SRC.replace('//@KV4_COMMON\n', COMMON).replace('//@KV4_LONG\n', LONG)
 
 _mods = {}
 
@@ -2133,7 +2174,7 @@ GEMV_SPLIT = os.environ.get('GEMV_SPLIT', '1') == '1'
 GEMV_SPLIT_RW = int(os.environ.get('GEMV_SPLIT_RW', 8))
 GEMV_SPLIT8 = os.environ.get('GEMV_SPLIT8', '0') == '1'
 GEMV_SPLIT8_RW = int(os.environ.get('GEMV_SPLIT8_RW', 4))
-GEMV_BT = int(os.environ.get('GEMV_BT', 128))   # threads per block of the fast GEMV (not K=512): 128 measured +2-8 % over 256 (internal benchmark, bit-identical)
+GEMV_BT = int(os.environ.get('GEMV_BT', 128))   # threads per block of the fast GEMV (not K=512): 128 measured +2-8 % over 256 (bench/mb_bt_fp8.py, bit-identical)
 
 
 def rgemv(fmt, wptr, sptr, gsc, x, y, N, K, M, xdiv=1, xstride=0, ydiv=1, ystride=0, wts=None, mcount=None, wdst=None, sdst=None, assign=False):

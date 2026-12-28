@@ -1,0 +1,32 @@
+{
+ "unit": "ms per token (one pass), all 40 layers added up, exact mode, short text, GTX 1070 at PCIe 3.0 x16",
+ "engines": {
+  "nv": {
+   "state": 1.28,
+   "matrices": 7.28,
+   "router": 1.7,
+   "vram": 2.81,
+   "ram": 9.04,
+   "wait": 13.49,
+   "word": 1.53
+  },
+  "q3": {
+   "state": 1.25,
+   "matrices": 7.28,
+   "router": 1.83,
+   "vram": 2.94,
+   "ram": 5.44,
+   "wait": 3.8,
+   "word": 1.56
+  },
+  "new": {
+   "state": 1.31,
+   "matrices": 4.88,
+   "router": 0.89,
+   "vram": 2.57,
+   "ram": 1.61,
+   "wait": 4.66,
+   "word": 1.49
+  }
+ }
+}

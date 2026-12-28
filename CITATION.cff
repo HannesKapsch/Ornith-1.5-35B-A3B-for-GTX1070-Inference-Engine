@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use this engine or its measurements, please cite it."
+title: "Ornith-1.5-35B-A3B Inference Engine for GTX 1070"
+abstract: "Runs a 35B mixture-of-experts LLM on an 8 GB GTX 1070 at 58 to 68 tokens per second, with every optimization measured."
+type: software
+authors:
+  - given-names: Hannes
+    family-names: Kapsch
+    alias: HannesKapsch
+version: 2.0.0
+date-released: "2026-12-28"
+license: MIT
+repository-code: "https://github.com/HannesKapsch/Ornith-1.5-35B-A3B-for-GTX1070-Inference-Engine"
+keywords: [local LLM, GTX 1070, 8 GB VRAM, mixture of experts, CUDA, quantization, inference engine, OpenCode]

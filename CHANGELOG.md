@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.0.0 (2026-12-28)
+
+Made for OpenCode, and about twice as fast.
+
+- Experts with 2 to 4 bits instead of 4, all of them in RAM: nothing is read from the SSD while it writes
+- 6-bit integer matrices, fused kernels, better guesses, copies that overlap with computing, a predictor that writes a second token
+- KV cache in 4 bits, up to 184,320 tokens at useful speed
+- Prompts are read more than twice as fast
+- Two conversations at the same time
+- OpenCode is set up by the installer: an agent `ornith` and a tester, both in files of their own
+- The agent takes requests apart, asks when they are open, and finished work can be checked by a second agent
+- New dashboard with live text
+- Audio, video and PDF attachments, Google API format
+- The installer downloads 18 instead of 22 GB and checks every layer
+- **Changed:** needs 32 GB of RAM (before 16). Turbo is off by default because it solved fewer tasks
+
+
 ## 1.0.2 (2026-11-14)
 
 - The server now reports the correct version (/health, /status, server header, startup log). No other changes.

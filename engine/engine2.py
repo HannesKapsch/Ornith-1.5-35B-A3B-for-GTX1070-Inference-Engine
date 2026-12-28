@@ -18,7 +18,11 @@ import cupy as cp
 import torch
 from engine import Ornith, dev
 from kern import fn, rgemv, stream, i32, f32, i64
+KINT = int(os.environ.get('KINT', '6'))      # bits of the fixed matrices as integers (6 or 8), 0 = FP8 as in the checkpoint
 from pack import BLOB, OFF, OUT as EXPERTS_BIN
+import kv4
+from nogc import nogc
+from kv4 import KVB, KVV
 from diskio import Reader, submit_many
 
 
@@ -41,7 +45,7 @@ def free_pinned():
         cp.cuda.runtime.freeHost(_PINNED.pop())
 
 
-class Ornith2(Ornith):
+class Ornith2(kv4.Rows, Ornith):
     def __init__(self, vram_gb=3.0, ram_gb=4.0, prefetch=12, admit=1.5, promote=64, buffered=True, free_gb=None, cor=True, **kw):
         """free_gb=None: fixed expert pool of vram_gb + KV cache for max_ctx.
         free_gb=x (arena mode, needs kv8): one VRAM block of all memory except x GB; the KV cache grows into it
@@ -54,7 +58,8 @@ class Ornith2(Ornith):
         self.cor = cor                        # copy-on-read: RAM experts are written into a VRAM slot by the GEMV that reads them
         self.cor_pend, self.tok_vs = [], set()  # (key, vslot) inserted during the current token; VRAM slots touched
         # RAM tier
-        self.R = max(64, int(ram_gb * 2 ** 30 // BLOB))
+        Q = getattr(self, 'Q', False)         # engine_q3.py: all experts pinned by the subclass, no RAM tier / file reads here
+        self.R = 0 if Q else max(64, int(ram_gb * 2 ** 30 // BLOB))
         chunk = 256  # slots per pinned chunk (~430 MB), Windows-friendly
         self.ram = []
         c, tries = 0, 0
@@ -76,7 +81,9 @@ class Ornith2(Ornith):
         self.rfree = list(range(self.R))
         self.rpending = {}                    # (l,e) -> (future, slot) in-flight SSD reads
         self.rbusy = set()                    # RAM slots being copied to VRAM
-        if PRIO_READ:                         # background reads by priority (next layer first), demand waits steal queued jobs
+        if Q:
+            self.reader = None
+        elif PRIO_READ:                         # background reads by priority (next layer first), demand waits steal queued jobs
             from diskio import PriorityReader
             self.reader = PriorityReader(EXPERTS_BIN, nobuf=not buffered, threads=8)
         else:
@@ -89,7 +96,7 @@ class Ornith2(Ornith):
         self.freq = np.zeros((self.L, self.E))
         # global scales of every expert (3 floats), from the blobs
         g = np.zeros((self.L, self.E, 3), np.float32)
-        for l in range(self.L):
+        for l in range(0 if Q else self.L):
             g[l] = np.frombuffer(np.asarray(self.host[l, :, OFF['g2']:OFF['g2'] + 12]).tobytes(), np.float32).reshape(self.E, 3)
         self.g2 = g
         # per-layer pinned pointer staging + device copies
@@ -131,6 +138,8 @@ class Ornith2(Ornith):
         self.feat = torch.zeros(len(self.FEAT_LAYERS), self.H, device=dev)   # draft-model features of the last token
         if os.environ.get('ATT4') == '1':      # lossy: attention / DeltaNet projections FP8 -> NVFP4 (decode path)
             self._att4()
+        if KINT:
+            self._kint()
         if self.arena_mode:
             self._arena_init(free_gb)
 
@@ -138,9 +147,24 @@ class Ornith2(Ornith):
         """(format, weight ptrs, block-scale ptrs, global scale) of an attention projection: NVFP4 copy if made, else FP8"""
         return d.get(k + '_4') or ('fp8', d[k + '_p'], None, d[k + '_s'])
 
+    def _kint(self):
+        """fixed matrices -> integers (kint.py), matrices with the same input together; the FP8 originals are freed"""
+        from kint import Mat
+        D = lambda d, k, s: d[k].view(torch.float8_e4m3fn).float() * s
+        for d in self.layers:
+            if d['kind'] == 'lin':
+                d['ki_in'] = Mat(torch.cat([D(d, 'qkv', d['qkv_s']), D(d, 'z', d['z_s'])]), KINT); d['ki_out'] = Mat(D(d, 'out', d['out_s']), KINT); ks = 'qkv', 'z', 'out'
+            else:
+                d['ki_in'] = Mat(torch.cat([D(d, 'q', d['q_s']), D(d, 'k', d['kv_s'][0]), D(d, 'v', d['kv_s'][1])]), KINT); d['ki_out'] = Mat(D(d, 'o', d['o_s']), KINT); ks = 'q', 'k', 'v', 'o'
+            for k in ks: del d[k]
+        torch.cuda.synchronize(); torch.cuda.empty_cache()
+        for d in self.layers:
+            d['ki_in'].to_gpu(); d['ki_out'].to_gpu()
+        torch.cuda.empty_cache()
+
     def _att4(self):
         """requantize the FP8 projections (per-tensor scale) to NVFP4 (fp8 e4m3 scale per 16 values + global scale), like the
-        experts. Lossy (measure the quality before using it). The FP8 tensors stay for the prefill."""
+        experts. Lossy (measure with bench/quality.py). The FP8 tensors stay for the prefill."""
         mids = torch.tensor([0.25, 0.75, 1.25, 1.75, 2.5, 3.5, 5.0], device=dev)
         P = lambda *ts: torch.tensor([t.data_ptr() for t in ts], dtype=torch.int64, device=dev)
         def q4(w8, s):
@@ -178,9 +202,15 @@ class Ornith2(Ornith):
     def _arena_init(self, free_gb):
         assert self.kv8, 'arena mode needs the int8 KV cache'
         nf, CK = self.nfull, self.CK
-        kb, sb = 2 * CK * 256, 2 * CK * 16    # per layer and chunk: int8 rows / fp16 scale rows of both kv heads
-        self.CSB = nf * 2 * (kb + sb)         # bytes per chunk (K, V, K scales, V scales of every full layer)
-        self.kvdefs = dict(CK=CK, KCH=self.CSB // 256, SCH=self.CSB // 16)
+        rb, rs = (256, 16) if KVB == 8 else (128, 8)      # bytes of a row / its fp16 scales
+        kb, sb = 2 * CK * rb, 2 * CK * rs     # per layer and chunk: rows / scale rows of both kv heads
+        self.FSB = nf * 2 * (kb + sb)         # bytes per chunk (K, V, K scales, V scales of every full layer)
+        self.CSB = self.FSB // (1 + KVV)      # .. of them in VRAM (KVV: K rows | K scales; the V rows are in self.hv)
+        self.kvdefs = dict(CK=CK, KCH=self.CSB // rb, SCH=self.CSB // rs)
+        if KVB == 4:
+            self.kvdefs.update(KV4=1, TAU=f'{kv4.TAU}f'); self.kst = kv4.stat(dev); self.k4 = kv4.Long(self.max_ctx, self.nsplit, dev)
+        if KVV:
+            self.kvdefs.update(VST=1); self.hv = pinned(max(1, kv4.KVV_POOL // CK) * self.CSB)
         self.pool = None
         torch.cuda.synchronize(); torch.cuda.empty_cache()
         free = torch.cuda.mem_get_info()[0]
@@ -192,6 +222,8 @@ class Ornith2(Ornith):
         b = self.arena.data_ptr()
         self.kvp = [(b + i * kb, b + nf * kb + i * kb, b + 2 * nf * kb + i * sb, b + 2 * nf * kb + nf * sb + i * sb)
                     for i in range(nf)]
+        if KVV:
+            h = self.hv.data_ptr(); self.kvp = [(b + i * kb, h + i * kb, b + nf * kb + i * sb, h + nf * kb + i * sb) for i in range(nf)]
         self.kv_chunks = 0
         self.S_slots = A // BLOB
         self.vfree = list(range(self.S_slots))
@@ -410,39 +442,50 @@ class Ornith2(Ornith):
         fn('rmsnorm1p')((1,), (256,), (self.x.data_ptr(), d['ln1'].data_ptr(), self.h.data_ptr(), i32(H), f32(self.eps)), stream=s)
         i = d['idx']
         if d['kind'] == 'lin':
-            rgemv(*self._w(d, 'qkv'), self.h, self.qkv, 8192, H, 1, assign=True)
-            rgemv(*self._w(d, 'z'), self.h, self.zb, 4096, H, 1, assign=True)
+            if KINT:
+                d['ki_in'].mul(self.h, self.qkv, self.zb, 8192, stream=s)
+            else:
+                rgemv(*self._w(d, 'qkv'), self.h, self.qkv, 8192, H, 1, assign=True)
+                rgemv(*self._w(d, 'z'), self.h, self.zb, 4096, H, 1, assign=True)
             rgemv('f32', d['ab_p'], None, None, self.h, self.ab, 64, H, 1, assign=True)
             fn('dn_prep')((64,), (128,), (self.qkv.data_ptr(), self.conv_state[i].data_ptr(), d['conv'].data_ptr(),
                                            self.ab.data_ptr(), d['A_log'].data_ptr(), d['dt_bias'].data_ptr(),
                                            self.qkv2.data_ptr(), self.gb.data_ptr()), stream=s)
             fn('dn_recur')((32,), (128,), (self.qkv2.data_ptr(), self.gb.data_ptr(), self.S[i].data_ptr(),
                                             self.zb.data_ptr(), d['normw'].data_ptr(), self.olin.data_ptr(), f32(self.eps)), stream=s)
-            rgemv(*self._w(d, 'out'), self.olin, self.x, H, 4096, 1)
+            d['ki_out'].mul(self.olin, self.x, add=True, stream=s) if KINT else rgemv(*self._w(d, 'out'), self.olin, self.x, H, 4096, 1)
         else:
-            rgemv(*self._w(d, 'q'), self.h, self.qf, 8192, H, 1, assign=True)
-            rgemv(*self._w(d, 'kv'), self.h, self.kvb, 512, H, 2, xdiv=2, ystride=512, assign=True)
+            if KINT:
+                d['ki_in'].mul(self.h, self.qf, self.kvb, 8192, stream=s)
+            else:
+                rgemv(*self._w(d, 'q'), self.h, self.qf, 8192, H, 1, assign=True)
+                rgemv(*self._w(d, 'kv'), self.h, self.kvb, 512, H, 2, xdiv=2, ystride=512, assign=True)
             kv8 = int(self.kv8)
             kc, vc, ks, vs = self.kvp[i]
+            kx = (self.kst[i].data_ptr(),) if KVB == 4 else (); kd = self.kvdefs if kx else {}
             fn('attn_prep', KV8=kv8, WIN=self.WIN, RING=self.RING, **self.kvdefs)((18,), (256,), (self.qf.data_ptr(), self.kvb.data_ptr(), d['qn'].data_ptr(), d['kn'].data_ptr(),
                                                     self.cos.data_ptr(), self.sin.data_ptr(), self.pos_t.data_ptr(), self.qr.data_ptr(),
                                                     self.gate.data_ptr(), kc, vc, ks, vs, i32(self.max_ctx), f32(self.eps),
-                                                    self.Kr[i].data_ptr(), self.Vr[i].data_ptr(), self.rp.data_ptr()), stream=s)
+                                                    self.Kr[i].data_ptr(), self.Vr[i].data_ptr(), self.rp.data_ptr()) + kx, stream=s)
             long_ctx = self.kv8 and ns * 64 > 2 * self.WIN
             a6 = long_ctx and (ATTN6 or ns >= ATTN6_NS)   # long context: 4 tiles per block, online softmax, double buffering (150k: -24 % attention)
             pargs = (self.qr.data_ptr(), kc, vc, ks, vs, self.pos_t.data_ptr(), self.pm.data_ptr(), self.pl.data_ptr(), self.pacc.data_ptr(),
                      i32(self.max_ctx), i32(self.nsplit), self.Kr[i].data_ptr(), self.Vr[i].data_ptr())
-            if a6:
+            if kx and long_ctx:
+                self.k4.run(lambda k: fn(k, KV8=kv8, WIN=self.WIN, RING=self.RING, SUB=4, **kd), ns, pargs[0], self.kvp[i], self.pos_t.data_ptr(), *pargs[6:9], self.max_ctx,
+                            *pargs[11:], self.gate.data_ptr(), self.oatt.data_ptr(), *kx, s)
+            elif a6:
                 fn('attn_partial8' if ATTN8 else 'attn_partial6', KV8=kv8, WIN=self.WIN, RING=self.RING, SUB=4, **self.kvdefs)((2, (ns + 3) // 4), (256,), pargs, stream=s)
             else:
                 fn('attn_partial4' if long_ctx else 'attn_partial', KV8=kv8, WIN=self.WIN, RING=self.RING, **self.kvdefs)((2, ns), (256,), pargs, stream=s)
-            fn('attn_combine5' if a6 else 'attn_combine', KV8=kv8, WIN=self.WIN, RING=self.RING, **(dict(SUB=4) if a6 else {}))((16,), (256,), (self.pos_t.data_ptr(), self.pm.data_ptr(), self.pl.data_ptr(),
-                                                       self.pacc.data_ptr(), self.gate.data_ptr(), self.oatt.data_ptr(), i32(self.nsplit)), stream=s)
-            rgemv(*self._w(d, 'o'), self.oatt, self.x, H, 4096, 1)
+            if not (kx and long_ctx): fn('attn_combine5' if a6 else 'attn_combine', KV8=kv8, WIN=self.WIN, RING=self.RING, **(dict(SUB=4) if a6 else {}), **kd)((16,), (256,), (self.pos_t.data_ptr(), self.pm.data_ptr(), self.pl.data_ptr(),
+                                                       self.pacc.data_ptr(), self.gate.data_ptr(), self.oatt.data_ptr(), i32(self.nsplit)) + kx, stream=s)
+            d['ki_out'].mul(self.oatt, self.x, add=True, stream=s) if KINT else rgemv(*self._w(d, 'o'), self.oatt, self.x, H, 4096, 1)
         fn('rmsnorm1p')((1,), (256,), (self.x.data_ptr(), d['ln2'].data_ptr(), self.h.data_ptr(), i32(H), f32(self.eps)), stream=s)
         o = OFF
         common = (i64(o['gw']), i64(o['uw']), i64(o['dw']), i64(o['gs']), i64(o['us']), i64(o['ds']), i64(o['g2']), i32(0))
-        rgemv('bf16', d['rw_p'], None, None, self.h, self.rlog, self.E + 1, H, 1, assign=True)
+        if not getattr(self, 'rt', 0):          # par.py: together with the guess matrix
+            rgemv('bf16', d['rw_p'], None, None, self.h, self.rlog, self.E + 1, H, 1, assign=True)
         if getattr(self, 'ov', False):          # Ornith3 (engine3.py): router2 splits VRAM / non-VRAM experts
             self._router2(l, d, common, s)
         else:
@@ -491,15 +534,15 @@ class Ornith2(Ornith):
         g = self.graphs.get(key)
         if g is None:
             st = torch.cuda.Stream()
-            st.wait_stream(torch.cuda.current_stream())
             snap = [t.clone() for t in self._state()]
+            st.wait_stream(torch.cuda.current_stream())      # after the clones: otherwise the warm-up run races with the snapshot
             with torch.cuda.stream(st):
                 self._segment(i, ns)            # warm-up (compiles kernels)
             torch.cuda.current_stream().wait_stream(st)
             for t, v in zip(self._state(), snap):
                 t.copy_(v)
             g = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(g):
+            with nogc(), torch.cuda.graph(g):
                 self._segment(i, ns)
             self.graphs[key] = g
         g.replay()

@@ -9,6 +9,7 @@ import time, os, os as _os
 import numpy as np
 import torch
 from engine2 import Ornith2, dev
+from nogc import nogc
 from kern import fn, rgemv, stream, i32, f32, i64
 
 
@@ -23,7 +24,7 @@ MH8 = _cp.RawKernel(r'''extern "C" __global__ void mh8(const long long* r, float
 
 
 def _load_pred(path):
-    """optional learned 2-layer-ahead predictors (only with env PRED; off by default): {input layer: (W1 [2816,128], b1, W2 [128,256], b2, a)} on the GPU"""
+    """learned 2-layer-ahead predictors (bench/pred_train_all.py): {input layer: (W1 [2816,128], b1, W2 [128,256], b2, a)} on the GPU"""
     import glob, re
     nets = {}
     for f in sorted(glob.glob(os.path.join(path, 'pred_S_l*_t*.pt'))):
@@ -109,7 +110,7 @@ class Ornith3(Ornith2):
             self.ram_chunks.append((c, n, t)); c += n
 
     def _ram_defaults(self, gb):
-        """measured best settings per pin size (env variables override): measured on a GTX 1070"""
+        """measured best settings per pin size (env variables override): see BERICHT.md / RAM_MODI.md"""
         import os
         self.exclusive = os.environ.get('EXCL', '1' if gb < 10 else '0') == '1'
         self.defer_unused = os.environ.get('DEFER', '1' if gb >= 6 else '0') == '1'
@@ -375,15 +376,15 @@ class Ornith3(Ornith2):
         g = self.graphs.get(key)
         if g is None:
             st = torch.cuda.Stream()
-            st.wait_stream(torch.cuda.current_stream())
             snap = [t.clone() for t in self._state()]
+            st.wait_stream(torch.cuda.current_stream())      # after the clones: otherwise the warm-up run races with the snapshot
             with torch.cuda.stream(st):
                 self._segment(i, ns, part)
             torch.cuda.current_stream().wait_stream(st)
             for t, v in zip(self._state(), snap):
                 t.copy_(v)
             g = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(g):
+            with nogc(), torch.cuda.graph(g):
                 self._segment(i, ns, part)
             self.graphs[key] = g
         g.replay()

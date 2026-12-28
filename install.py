@@ -1,28 +1,23 @@
-"""Installer / uninstaller for ornith-serve (Ornith-1.5-35B-A3B on a GTX 1070, Windows).
+"""Installer / uninstaller: Ornith-1.5-35B-A3B on a GTX 1070, ready to use in OpenCode (Windows).
 
-  python install.py --dir D:\\ornith            install everything into D:\\ornith (resumable: run it again after an abort)
-  python install.py --dir D:\\ornith --python .venv\\Scripts\\python.exe     reuse an existing Python environment
-  python install.py status                     what is installed where
-  python install.py uninstall                  remove what the installer created (asks first; --yes skips the question)
+  install.bat --dir D:\\ornith            install everything (after an abort: run it again, it goes on where it stopped)
+  install.bat status                     what is installed where
+  install.bat uninstall                  remove what the installer created (asks first; --yes skips the question)
 
-Steps: check GPU / RAM / disk -> Python environment (venv + pinned packages) -> download the checkpoint from Hugging Face
-(21.8 GB, resumable) -> split it: non-expert weights + configs into <dir>\\model (5 GB), all routed experts packed into
-<dir>\\experts.bin (16.9 GB) -> delete the download -> write install.json + start-ornith.bat -> smoke test.
-Peak disk use is about 44 GB in --dir, 22 GB afterwards. Everything is recorded in <dir>\\ornith-install.json, and the
-uninstaller removes only what is listed there.
+Steps: check GPU / RAM / disk -> Python environment -> weights (fetch_weights.py: 18 GB from Hugging Face, checked) -> kernels and a test
+question -> OpenCode agent + provider (files of its own, nothing of yours is changed) -> three icons on the desktop.
+Everything is recorded in <dir>\\ornith-install.json, and the uninstaller removes only what is listed there.
 """
-import argparse, ctypes, glob, json, os, re, shutil, subprocess, sys, time
+import argparse, ctypes, json, os, re, shutil, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ENGINE = next((d for d in (os.path.join(HERE, 'engine'), os.path.abspath(os.path.join(HERE, '..', 'ornith'))) if os.path.isdir(d)),
-              os.path.join(HERE, 'engine'))                    # repository layout: engine/ next to this file
+ENGINE = os.path.join(HERE, 'engine')
 POINTER = os.path.join(HERE, 'install.json')               # the code side: where the data of this installation lives
-REPO = 'ornith-ai/Ornith-1.5-35B-A3B-NVFP4'
-DOWNLOAD_GB, EXPERTS_GB, MODEL_GB = 21.8, 16.9, 5.0
-EXPERT_KEY = re.compile(r'language_model\.layers\.\d+\.mlp\.experts\.\d+\.')   # routed experts -> experts.bin
+WEIGHTS_GB, SPARE_GB = 18.9, 1.0
 REQUIREMENTS = os.path.join(HERE, 'requirements.txt')     # pinned versions (PyTorch CUDA 12.6 index inside)
 TOOLS = os.path.join(HERE, '.tools')                         # install.bat puts uv + a private Python here if none was found
-HOME = os.path.join(os.path.expanduser('~'), '.ornith-serve')
+HOME = os.path.join(HERE, 'state')                           # settings, conversation snapshots
+sys.path.insert(0, os.path.join(HERE, 'opencode'))
 
 
 def say(*a):
@@ -142,17 +137,16 @@ def check(a):
         fail(f'{name} is not a GTX 1070-class card (Pascal sm_61, 8 GB). ornith-serve is built for it only; --force installs anyway.')
     r = ram_gb() if os.name == 'nt' else 0
     if r and r < 15: fail(f'{r:.0f} GB RAM: at least 16 GB are needed (32 GB recommended)')
-    if r and r < 30: say(f'{r:.0f} GB RAM: start the server with --ram-gb {max(1, int(r - 12))} (fewer experts in RAM, slower)')
-    need = 0 if a.weights_from else MODEL_GB + EXPERTS_GB + (DOWNLOAD_GB if not os.path.isfile(os.path.join(a.dir, 'experts.bin')) else 0)
+    if r and r < 30 and not a.force: fail(f'{r:.0f} GB RAM: this version keeps all experts in RAM and needs 32 GB. Version 1.0.2 also runs with 16 GB.')
+    need = 0 if a.weights_from or os.path.isfile(os.path.join(a.dir, 'mtp_q4.pt')) else WEIGHTS_GB + SPARE_GB
     if not a.python: need += 7                                    # venv with PyTorch + CUDA libraries
     have = free_gb(a.dir)
-    say(f'disk {a.dir}: {have:.0f} GB free, about {need:.0f} GB needed during the install, {MODEL_GB + EXPERTS_GB:.0f} GB afterwards')
+    say(f'disk {a.dir}: {have:.0f} GB free, about {need:.0f} GB needed')
     if have < need + 1 and not a.force:
         fail(f'not enough space in {a.dir}: {need + 1 - have:.0f} GB missing. Free some space or choose another --dir '
              f'(an external drive works, just slower).')
     if slow_disk(a.dir):
-        say(f'warning: {a.dir} is on a USB or spinning disk. The install will take much longer (the download is written in '
-            f'pieces) and the server starts slower. An internal SSD is strongly recommended.')
+        say(f'warning: {a.dir} is on a USB or spinning disk. The server reads 13 GB at every start, that takes minutes there. An internal SSD is recommended.')
 
 
 def python_env(a, man):
@@ -171,102 +165,63 @@ def python_env(a, man):
         run([py, '-m', 'pip', 'install', '-r', REQUIREMENTS], progress=rate_line('packages', 6.0))
         man.m.update(python=py, venv_created=True); man.mark('venv')
     py = man.m['python']
-    run([py, '-c', 'import torch, cupy, transformers, safetensors, huggingface_hub; assert torch.cuda.is_available(), "torch sees no CUDA GPU"; '
+    run([py, '-c', 'import torch, cupy, transformers, safetensors, PIL; assert torch.cuda.is_available(), "torch sees no CUDA GPU"; '
                    'print("torch", torch.__version__, "GPU", torch.cuda.get_device_name(0))'])
     return py
 
 
-def download(a, man, py):
-    dl = os.path.join(a.dir, 'download')
-    if man.done('download') or man.done('pack'): return dl
-    say(f'downloading {REPO} ({DOWNLOAD_GB} GB) to {dl}; an abort can be resumed by running the installer again')
-    man.created(dl)
-    code = (f'from huggingface_hub import snapshot_download\n'
-            f'snapshot_download({REPO!r}, local_dir={dl!r}, max_workers=4, ignore_patterns=["assets/*", "*.png"])\n')
-    run([py, '-c', code], progress=rate_line('download', DOWNLOAD_GB),
-        # HF_HUB_DISABLE_XET: the Xet backend writes files in many pieces at random places; on a hard disk that falls to
-        # ~10 MB/s. The plain HTTP download writes each file in one go.
-        env=dict(os.environ, HF_HUB_DISABLE_SYMLINKS_WARNING='1', HF_HUB_DISABLE_PROGRESS_BARS='1', HF_HUB_DISABLE_XET='1'))
-    shards = glob.glob(os.path.join(dl, 'model-*.safetensors'))
-    if len(shards) != 3: fail(f'download incomplete: {len(shards)} of 3 weight files in {dl}')
-    man.mark('download')
-    return dl
+def weights(a, man, py):
+    """-> folder with experts_q.bin, model and mtp_q4.pt"""
+    if a.weights_from:
+        src = os.path.abspath(a.weights_from); miss = [f for f in ('experts_q.bin', 'experts_q.json', 'model', 'mtp_q4.pt') if not os.path.exists(os.path.join(src, f))]
+        if miss: fail(f'--weights-from {src}: {", ".join(miss)} missing there')
+        say(f'using the weights in {src} (the uninstaller leaves them alone)'); return src
+    for f in ('experts_q.bin', 'experts_q.json', 'experts_q.bin.part', 'experts_q.progress', 'model', 'mtp_q4.pt'): man.created(os.path.join(a.dir, f))
+    say(f'building the weights in {a.dir} (18 GB from Hugging Face)')
+    run([py, '-u', os.path.join(HERE, 'fetch_weights.py'), a.dir]); man.mark('weights')
+    return a.dir
 
 
-def reuse_weights(a, man):
-    """--weights-from DIR: use the model + experts.bin of another installation in place (they are not copied and the
-    uninstaller of this installation leaves them alone)"""
-    src = os.path.abspath(a.weights_from)
-    model, experts = os.path.join(src, 'model'), os.path.join(src, 'experts.bin')
-    if not os.path.isdir(model) or not os.path.isfile(experts) or os.path.getsize(experts) < EXPERTS_GB * 0.95 * 2 ** 30:
-        fail(f'--weights-from {src}: no complete model\\ + experts.bin there')
-    say(f'using the weights in {src}')
-    man.m['weights_from'] = src; man.mark('model'); man.mark('pack')
-    return model, experts
-
-
-def split(a, man, py, dl):
-    model = os.path.join(a.dir, 'model')
-    if not man.done('model'):
-        say(f'writing configs + non-expert weights to {model}')
-        man.created(model)
-        run([py, os.path.abspath(__file__), '_slim', dl, model], progress=rate_line('non-expert weights', MODEL_GB))
-        man.mark('model')
-    experts = os.path.join(a.dir, 'experts.bin')
-    if not man.done('pack'):
-        say(f'packing the experts into {experts} (40 layers; on a USB disk this takes a while)')
-        man.created(experts)
-        run([py, os.path.join(ENGINE, 'pack.py')], progress=rate_line('experts', EXPERTS_GB), cwd=ENGINE,
-            env=dict(os.environ, ORNITH_MODEL=dl, ORNITH_EXPERTS=experts))
-        if not os.path.isfile(experts) or os.path.getsize(experts) < EXPERTS_GB * 0.95 * 2 ** 30:
-            fail(f'{experts} is incomplete: run the installer again')
-        man.mark('pack')
-    if not a.keep_download and os.path.isdir(dl):
-        say(f'deleting the download {dl} (no longer needed)')
-        shutil.rmtree(dl, ignore_errors=True)
-    return model, experts
-
-
-def slim(src, dst):
-    """(runs inside the target Python) configs + tokenizer + every tensor that is not a routed expert -> dst"""
-    from safetensors import safe_open
-    from safetensors.torch import save_file
-    os.makedirs(dst, exist_ok=True)
-    for f in os.listdir(src):
-        if f.endswith(('.json', '.jinja', '.txt', '.md')) and os.path.isfile(os.path.join(src, f)) and f != 'model.safetensors.index.json':
-            shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
-    shards = sorted(glob.glob(os.path.join(src, 'model-*.safetensors')))
-    n = 0
-    for i, p in enumerate(shards):
-        out = os.path.join(dst, f'nonexpert-{i + 1:05d}-of-{len(shards):05d}.safetensors')
-        if os.path.isfile(out): continue
-        with safe_open(p, framework='pt') as h:
-            t = {k: h.get_tensor(k) for k in h.keys() if not EXPERT_KEY.search(k)}
-        save_file(t, out + '.tmp', metadata={'format': 'pt'}); os.replace(out + '.tmp', out)
-        n += len(t)
-        say(f'{os.path.basename(out)}: {len(t)} tensors')
-    say(f'non-expert weights done ({n} tensors written this run)')
-
-
-def finish(a, man, py, model, experts):
-    pointer = {'dir': a.dir, 'python': py, 'model_dir': model, 'experts_bin': experts, 'engine_dir': ENGINE, 'installed': time.strftime('%Y-%m-%d %H:%M')}
+def finish(a, man, py, src):
+    pointer = {'dir': a.dir, 'python': py, 'model_dir': os.path.join(src, 'model'), 'experts_bin': os.path.join(src, 'experts_q.bin'), 'predictor': os.path.join(src, 'mtp_q4.pt'),
+               'port': a.port, 'installed': time.strftime('%Y-%m-%d %H:%M')}
     with open(POINTER, 'w', encoding='utf-8') as f: json.dump(pointer, f, indent=1)
-    man.m['pointer'] = POINTER
-    bat = os.path.join(HERE, 'start-ornith.bat')
-    with open(bat, 'w', encoding='utf-8') as f:
-        f.write('@echo off\r\nrem ornith-serve: OpenAI API at http://127.0.0.1:8000/v1, Anthropic API at http://127.0.0.1:8000\r\n'
-                f'"{py}" "{os.path.join(HERE, "ornith_serve.py")}" %*\r\npause\r\n')
-    man.created(bat); man.created(POINTER)
-    man.mark('installed')
-    say(f'start the server with: {bat}   (options: python ornith_serve.py --help)')
+    man.m['pointer'] = POINTER; man.created(POINTER); man.mark('installed')
+
+
+def desktop():
+    if os.environ.get('ORNITH_TEST_DESKTOP'): return os.environ['ORNITH_TEST_DESKTOP']
+    try: return subprocess.run(['powershell', '-NoProfile', '-Command', "[Environment]::GetFolderPath('Desktop')"], capture_output=True, text=True, timeout=30).stdout.strip()      # may be moved to OneDrive
+    except Exception: return ''
+
+
+def icons(a, man):
+    d = desktop()
+    if not os.path.isdir(d): say('desktop folder not found: no icons'); return
+    for name, script in (('Ornith start', 'start.ps1'), ('Ornith stop', 'stop.ps1'), ('Ornith dashboard', 'dashboard.ps1')):
+        p = os.path.join(d, name + '.bat')
+        if os.path.exists(p) and p not in man.m['created']: say(f'{p} exists already: left as it is'); continue
+        man.created(p)
+        with open(p, 'w', encoding='mbcs' if os.name == 'nt' else 'utf-8', newline='') as f:
+            f.write(f'@echo off\r\ntitle {name}\r\npowershell -NoProfile -ExecutionPolicy Bypass -File "{os.path.join(HERE, "scripts", script)}"\r\nif errorlevel 1 pause\r\n')
+        say(f'icon: {p}')
+
+
+def opencode(a, man):
+    import setup as oc
+    v = oc.version()
+    if not v: say('OpenCode was not found. Get it from https://opencode.ai, everything is prepared for it.')
+    elif not v.startswith(oc.TESTED + '.'): say(f'note: tested with OpenCode {oc.TESTED}, found {v}')
+    todo = oc.install(a.port, say); man.mark('opencode')
+    for t in todo: print('\nTO DO:', t)
 
 
 def smoke(man):
     """start the server, ask one question over the OpenAI API, stop it"""
     import urllib.request
     py, port = man.m['python'], 18999
-    say('smoke test: starting the server (the first start loads ~17 GB of experts; on a USB disk give it a few minutes)')
-    p = subprocess.Popen([py, os.path.join(HERE, 'ornith_serve.py'), '--port', str(port), '--snapshots', ''], cwd=HERE)
+    say('smoke test: starting the server (the first start compiles the kernels, this takes a minute or two)')
+    p = subprocess.Popen([py, '-X', 'utf8', os.path.join(HERE, 'ornith_serve.py'), '--port', str(port), '--snapshots', ''], cwd=HERE)
     try:
         t0 = time.time()
         while time.time() - t0 < 1800:
@@ -321,10 +276,14 @@ def uninstall(a):
     extra = [p for p in (HOME,) if os.path.exists(p) and not a.keep_settings]   # settings, hot experts, conversation snapshots
     print('\nThe uninstaller deletes:')
     for p in items + extra: print(f'  {p}  ({size_of(p) / 2 ** 30:.2f} GB)')
+    if man.done('opencode'): print('  the agents ornith and ornith-tester and the provider ornith in the OpenCode settings')
     print(f'  {man.path}')
     print('The program code (this folder) stays.')
     if not a.yes and input('\nDelete these files? Type "yes": ').strip().lower() not in ('yes', 'ja', 'y', 'j'):
         print('nothing deleted'); return
+    if man.done('opencode'):
+        import setup as oc
+        oc.uninstall(say)
     later = []
     for p in items + extra:
         if os.path.abspath(sys.executable).startswith(os.path.abspath(p) + os.sep) and os.name == 'nt':
@@ -351,14 +310,15 @@ def uninstall(a):
 
 
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] == '_slim': return slim(sys.argv[2], sys.argv[3])
     ap = argparse.ArgumentParser(description='install / uninstall ornith-serve with the Ornith-1.5-35B-A3B weights',
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument('action', nargs='?', default='install', choices=['install', 'status', 'uninstall'])
-    ap.add_argument('--dir', help='where the weights (and the Python environment) go, about 22 GB (44 GB during the install)')
+    ap.add_argument('--dir', help='where the weights (and the Python environment) go, about 26 GB')
     ap.add_argument('--python', help='use this existing Python (with the packages) instead of creating a venv')
     ap.add_argument('--weights-from', help='use the weights of another installation folder instead of downloading them')
-    ap.add_argument('--keep-download', action='store_true', help='keep the original Hugging Face files (21.8 GB more)')
+    ap.add_argument('--port', type=int, default=8000, help='port of the server that OpenCode is told')
+    ap.add_argument('--no-opencode', action='store_true', help='leave the OpenCode settings alone')
+    ap.add_argument('--no-icons', action='store_true', help='no icons on the desktop')
     ap.add_argument('--no-test', action='store_true', help='skip the smoke test at the end')
     ap.add_argument('--force', action='store_true', help='install although the GPU / disk checks fail')
     ap.add_argument('--yes', action='store_true', help='uninstall without asking')
@@ -373,14 +333,12 @@ def main():
     man = Manifest(a.dir)
     if os.path.abspath(sys.executable).startswith(TOOLS + os.sep): man.created(TOOLS)   # private Python from install.bat
     py = python_env(a, man)
-    if a.weights_from:
-        model, experts = reuse_weights(a, man)
-    else:
-        dl = download(a, man, py)
-        model, experts = split(a, man, py, dl)
-    finish(a, man, py, model, experts)
+    src = weights(a, man, py)
+    finish(a, man, py, src)
     if not a.no_test: smoke(man)
-    say('installation complete')
+    if not a.no_opencode: opencode(a, man)
+    if not a.no_icons: icons(a, man)
+    print('\nDone. Double-click "Ornith start" on the desktop, then open OpenCode and pick the agent "ornith".\n')
 
 
 if __name__ == '__main__':

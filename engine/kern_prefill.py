@@ -15,6 +15,19 @@ _SRC = r'''
 #define KROW(h, t) ((size_t)(h) * maxT + (t))
 #define SROW(h, t) ((size_t)(h) * maxT + (t))
 #endif
+//@KV4_COMMON
+#ifndef PFW
+#define PFW 0                                 // 1: attn_prefill12 only does the exact window (kv4.PFA)
+#endif
+#if KV4
+#ifdef VST                                    // V of this layer was copied from RAM: chunk by chunk without gaps
+#define VR4(g, t) ((size_t)((t) / CK) * 2 * CK + (size_t)(g) * CK + ((t) % CK))
+#define VS4(g, t) VR4(g, t)
+#else
+#define VR4(g, t) KROW(g, t)
+#define VS4(g, t) SROW(g, t)                  // rows and scales have different strides from chunk to chunk
+#endif
+#endif
 __device__ __forceinline__ float warp_sum(float v) { for (int o = 16; o; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o); return v; }
 __device__ __forceinline__ float warp_max(float v) { for (int o = 16; o; o >>= 1) v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, o)); return v; }
 __device__ float block_sum(float v, float* red) {
@@ -258,7 +271,11 @@ extern "C" __global__ void attn_prep_rows(const float* __restrict__ Q, const flo
     const float* __restrict__ qn, const float* __restrict__ kn, const float* __restrict__ cosT, const float* __restrict__ sinT,
     int p0, float* __restrict__ QR, float* __restrict__ GATE,
     void* __restrict__ Kc, void* __restrict__ Vc, __half* __restrict__ Ks, __half* __restrict__ Vs, int maxT, float eps,
-    __half* __restrict__ Kr, __half* __restrict__ Vr, int ring, const int* __restrict__ rp)
+    __half* __restrict__ Kr, __half* __restrict__ Vr, int ring, const int* __restrict__ rp
+#if KV4
+    , const float* __restrict__ st
+#endif
+    )
 {
   __shared__ float xs[256];
   __shared__ float red[33];
@@ -279,10 +296,18 @@ extern "C" __global__ void attn_prep_rows(const float* __restrict__ Q, const flo
     float c = cosT[rpos * 32 + i], s = sinT[rpos * 32 + i];
     x = t < 32 ? xs[t] * c - xs[t + 32] * s : xs[t] * c + xs[t - 32] * s;
   }
+#if KV4
+  x = had32(x);
+#endif
   if (isq) { QR[(size_t)tk * 4096 + h * 256 + t] = x; return; }
   float v = kv[512 + h * 256 + t];
   size_t base = KROW(h, pos) * 256 + t;
-#if KV8
+#if KV4
+  v = had32((v - st[h * 768 + t]) * st[h * 768 + 256 + t]);
+  store4(x, v, (unsigned*)Kc + KROW(h, pos) * 32, (unsigned*)Vc + KROW(h, pos) * 32, Ks + SROW(h, pos) * 4, Vs + SROW(h, pos) * 4);
+  size_t rb = ((size_t)h * ring + (pos % ring)) * 256 + t;
+  Kr[rb] = __float2half(x); Vr[rb] = __float2half(v);
+#elif KV8
   float ka = warp_max(fabsf(x)), va = warp_max(fabsf(v));
   __half kh = __float2half(ka > 0.f ? ka / 127.f : 1.f), vh = __float2half(va > 0.f ? va / 127.f : 1.f);
   float ksc = __half2float(kh), vsc = __half2float(vh);
@@ -1648,7 +1673,14 @@ extern "C" __global__ void __launch_bounds__(512, 1) attn_prefill11(const float*
 // v7 runs at 193 registers -> one 8-warp block per SM, idle in the load/QK/softmax/PV phases. Same math, other partial sums.
 extern "C" __global__ void __launch_bounds__(256, 2) attn_prefill12(const float* __restrict__ QR, const float* __restrict__ GATE, int T, int p0,
     const void* __restrict__ Kc, const void* __restrict__ Vc, const __half* __restrict__ Ks, const __half* __restrict__ Vs,
-    const __half* __restrict__ Kr, const __half* __restrict__ Vr, int maxT, int ring, int win, float* __restrict__ O)
+    const __half* __restrict__ Kr, const __half* __restrict__ Vr, int maxT, int ring, int win, float* __restrict__ O
+#if KV4
+    , const float* __restrict__ st
+#if PFW
+    , float* __restrict__ ML
+#endif
+#endif
+    )
 {
   __shared__ __align__(16) float Kt[KT * RS];
   __shared__ __align__(16) float Vt[KT * 320];
@@ -1675,25 +1707,43 @@ extern "C" __global__ void __launch_bounds__(256, 2) attn_prefill12(const float*
   const size_t hb = (size_t)g * maxT;
   const int lj = tid >> 4, ld0 = (tid & 15) * 16;           // fetch mapping: key lj of the tile, dims ld0 .. ld0+7
   uint4 rk[2] = {make_uint4(0, 0, 0, 0), make_uint4(0, 0, 0, 0)}, rv[2] = {make_uint4(0, 0, 0, 0), make_uint4(0, 0, 0, 0)}; float rks = 0.f, rvs = 0.f; int rmode = 0;   // 0 none, 1 int8, 2 fp16
+#if KV4
+#define OLDROW { const size_t w4 = KROW(g, kp) * 32 + (ld0 >> 3), sb = SROW(g, kp) * 4 + (ld0 >> 6);                 \
+        const uint2 a4 = *(const uint2*)((const unsigned*)Kc + w4), b4 = *(const uint2*)((const unsigned*)Vc + VR4(g, kp) * 32 + (ld0 >> 3)); rk[0].x = a4.x; rk[0].y = a4.y; rv[0].x = b4.x; rv[0].y = b4.y; \
+        rks = __half2float(Ks[sb]); rvs = __half2float(Vs[VS4(g, kp) * 4 + (ld0 >> 6)]); rmode = 1; }
+#else
+#define OLDROW { const size_t base = KROW(g, kp) * 256 + ld0, sb = SROW(g, kp) * 8 + (ld0 >> 5);                \
+        rk[0] = *(const uint4*)((const signed char*)Kc + base); rv[0] = *(const uint4*)((const signed char*)Vc + base); \
+        rks = __half2float(Ks[sb]); rvs = __half2float(Vs[sb]); rmode = 1; }
+#endif
 #define FETCH(K0) { const int kp = (K0) + lj; rmode = 0;                                                       \
     if (kp <= kend) {                                                                                        \
       if (kp >= exact_from) { const size_t rb = ((size_t)g * ring + (kp % ring)) * 256 + ld0;               \
         rk[0] = *(const uint4*)(Kr + rb); rk[1] = *(const uint4*)(Kr + rb + 8); rv[0] = *(const uint4*)(Vr + rb); rv[1] = *(const uint4*)(Vr + rb + 8); rmode = 2; }                           \
-      else { const size_t base = KROW(g, kp) * 256 + ld0, sb = SROW(g, kp) * 8 + (ld0 >> 5);                \
-        rk[0] = *(const uint4*)((const signed char*)Kc + base); rv[0] = *(const uint4*)((const signed char*)Vc + base); \
-        rks = __half2float(Ks[sb]); rvs = __half2float(Vs[sb]); rmode = 1; } } }
-  FETCH(0)
-  for (int k0 = 0; k0 <= kend; k0 += KT) {
+      else OLDROW } }
+#if PFW
+  const int kfirst = max(0, exact_from);
+#else
+  const int kfirst = 0;
+#endif
+  FETCH(kfirst)
+  for (int k0 = kfirst; k0 <= kend; k0 += KT) {
     __syncthreads();                                          // everyone is done with the previous tile
     {
       float kf[16], vf[16];
       if (rmode == 1) {
+#if KV4
+        nib8(rk[0].x, kf); nib8(rk[0].y, kf + 8); nib8(rv[0].x, vf); nib8(rv[0].y, vf + 8);
+#pragma unroll
+        for (int t = 0; t < 16; t++) { kf[t] *= rks; vf[t] *= rvs; }
+#else
         const unsigned kw[4] = {rk[0].x, rk[0].y, rk[0].z, rk[0].w}, vw[4] = {rv[0].x, rv[0].y, rv[0].z, rv[0].w};
 #pragma unroll
         for (int t = 0; t < 16; t++) {
           kf[t] = (float)(signed char)(kw[t >> 2] >> (8 * (t & 3))) * rks;
           vf[t] = (float)(signed char)(vw[t >> 2] >> (8 * (t & 3))) * rvs;
         }
+#endif
       } else if (rmode == 2) {
         const __half* kh = (const __half*)rk; const __half* vh = (const __half*)rv;
 #pragma unroll
@@ -1775,13 +1825,31 @@ extern "C" __global__ void __launch_bounds__(256, 2) attn_prefill12(const float*
 #endif
   }
   if (qu == 0) Lsum[qa] = lA;
+#if PFW
+  if (qu == 0 && tb + (qa >> 3) < T) { const size_t m_ = ((size_t)(tb + (qa >> 3)) * 16 + g * 8 + (qa & 7)) * 2; ML[m_] = mA; ML[m_ + 1] = lA; }
+#pragma unroll
+  for (int i = 0; i < 2; i++) { const int qq = qg * 2 + i, tok = tb + (qq >> 3); if (tok >= T) continue;
+#pragma unroll
+    for (int d = 0; d < 16; d++) O[(size_t)tok * 4096 + (g * 8 + (qq & 7)) * 256 + ds * 16 + d] = acc[i][d]; }
+  return;
+#endif
   __syncthreads();
 #pragma unroll
   for (int i = 0; i < 2; i++) {
     const int qq = qg * 2 + i, tok = tb + (qq >> 3);
-    if (tok >= T) continue;
+    if (tok >= T) continue;                    // (all 32 lanes of a warp share the queries, so they leave together)
     const float inv = 1.f / Lsum[qq];
     const size_t ob = (size_t)tok * 4096 + (g * 8 + (qq & 7)) * 256 + ds * 16;
+#if KV4                                        // back to the original space: 16 dims here, the other half of the 32 in the neighbour lane
+    { float* y = acc[i];
+#pragma unroll
+      for (int o = 1; o < 16; o <<= 1)
+#pragma unroll
+        for (int d = 0; d < 16; d++) if (!(d & o)) { const float p = y[d], q_ = y[d | o]; y[d] = p + q_; y[d | o] = p - q_; }
+#pragma unroll
+      for (int d = 0; d < 16; d++) { const float p = __shfl_xor_sync(0xffffffffu, y[d], 1);
+        y[d] = (((ds & 1) ? p - y[d] : y[d] + p) * 0.17677669529663687f * inv * st[g * 768 + 512 + ds * 16 + d] + st[g * 768 + ds * 16 + d]) * Lsum[qq]; } }
+#endif
 #pragma unroll
     for (int d = 0; d < 16; d++) {
       float gg = GATE[ob + d];
@@ -2029,6 +2097,8 @@ extern "C" __global__ void bgemm2(const long long* __restrict__ wptr, const long
 }
 
 '''
+from kv4 import COMMON, PFA
+_SRC = _SRC.replace('//@KV4_COMMON\n', COMMON) + PFA
 _mods = {}
 
 

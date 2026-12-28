@@ -104,7 +104,7 @@ class Ornith:
         self.logits = z(self.V)
         self.pos_t = z(1, dt=torch.int64)
         # experts: file-backed (OS cache), VRAM slot cache
-        self.host = np.memmap(EXPERTS_BIN, dtype=np.uint8, mode='r', shape=(self.L, self.E, BLOB))
+        self.host = None if getattr(self, 'Q', False) else np.memmap(EXPERTS_BIN, dtype=np.uint8, mode='r', shape=(self.L, self.E, BLOB))
         self.set_cache(cache_gb)
         self.stats = dict(hits=0, misses=0)
         log(f'loaded in {time.time() - t0:.0f}s | VRAM {torch.cuda.memory_allocated() / 2 ** 30:.2f} GB')

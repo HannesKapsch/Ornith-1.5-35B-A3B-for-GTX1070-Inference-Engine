@@ -9,11 +9,8 @@ import glob, os
 import torch
 from safetensors import safe_open
 
-# Hugging Face snapshot if present, else the slimmed local copy (configs + non-expert shards; experts live in experts.bin)
-# ORNITH_MODEL (set by ornith-serve's installer) wins over both
-PATH = (([os.environ['ORNITH_MODEL']] if os.environ.get('ORNITH_MODEL') else [])
-        + glob.glob(os.path.expanduser('~/.cache/huggingface/hub/models--ornith-ai--Ornith-1.5-35B-A3B-NVFP4/snapshots/*'))
-        + [os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model')])[0]
+# configs + every tensor that is not a routed expert (fetch_weights.py writes this folder, install.json names it)
+PATH = os.environ.get('ORNITH_MODEL') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model')
 E2M1 = torch.tensor([0, .5, 1, 1.5, 2, 3, 4, 6, -0., -.5, -1, -1.5, -2, -3, -4, -6])
 LM = 'model.language_model.'
 

@@ -16,10 +16,10 @@ from engine2 import pinned, _PINNED
 
 dev = 'cuda'
 LAYER_BYTES = 256 * BLOB
-ATTN12 = os.environ.get('ATTN12', '1') == '1'   # attn_prefill12 (internal benchmark: 1.68 vs 1.11 TFLOPS)
+ATTN12 = os.environ.get('ATTN12', '1') == '1'   # attn_prefill12 (bench/mb_attn_cap.py: 1.68 vs 1.11 TFLOPS)
 PER_TOK = 4 * (2048 * 2 + 8192 * 2 + 4096 * 3 + 1024 + 64 * 2 + 257 + 9 + 8 + 512 * 8 * 3 + 512 * 3)   # activation bytes per chunk token
 READ_THREADS = int(__import__('os').environ.get('READ_THREADS', '6'))   # parallel expert reads per layer
-CAPTURE = None                         # dict -> collect predictor training data (internal benchmark)
+CAPTURE = None                         # dict -> collect predictor training data (bench/pred_capture.py)
 PF_VRAM = __import__('os').environ.get('PF_VRAM', '0') == '1'   # prefill uses experts still in the VRAM cache in place
 KEEP_CACHE = __import__('os').environ.get('KEEP_CACHE', '1') == '1'   # prefill keeps the VRAM expert cache it does not need
 

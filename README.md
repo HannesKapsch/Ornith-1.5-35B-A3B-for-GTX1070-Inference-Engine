@@ -1,47 +1,45 @@
-# Ornith-1.5-35B-A3B for GTX 1070: Inference Engine
+<div align="center">
 
-**A 35B-parameter model on an 8 GB GTX 1070.**
+# Run a 35B LLM locally on a GTX 1070 (8 GB VRAM)
 
-This is a custom inference engine for [Ornith-1.5-35B-A3B](https://huggingface.co/ornith-ai/Ornith-1.5-35B-A3B-NVFP4), a
-35B mixture-of-experts model. It runs the model on a single GTX 1070 at about **25–30 tokens per second**, although the
-weights (22 GB) are almost three times larger than the card's memory. The 1070 has no tensor cores and no FP4 support,
-and most current inference software no longer targets it.
+**Ornith-1.5-35B as your own coding agent, on a graphics card from 2016 that costs about $90 used.**
 
-The engine runs as a local server with **OpenAI-, Anthropic- and Ollama-compatible APIs**. Existing tools connect to it
-directly: Claude Code, Cline, Continue, Open WebUI, aider or your own scripts. Streaming, tool calls, thinking and image
-input are supported.
+58–68 tokens per second · 184,000 tokens of context · works in OpenCode · the model runs offline
 
-> Built for the GTX 1070 class (Pascal, compute capability 6.1, 8 GB) and nothing else. Every kernel is tuned for this
-> one card. On other GPUs it refuses to start unless you insist with `--force`.
+[Install](#install) · [Speed](#speed) · [What makes it fast](#what-makes-it-fast) · [What it costs](#what-it-costs) · [FAQ](#faq) · [All optimizations](docs/optimizations.md) · [What did not work](docs/what-did-not-work.md)
 
-## How it works
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
+  <img alt="Dashboard of the local LLM server on a GTX 1070: tokens per second, conversations, VRAM, last answers, settings and live text of two agents" src="docs/dashboard-light.png">
+</picture>
 
-Each layer of the model has 256 experts, and each token uses only 8 of them: about 3B of the 35B parameters. The engine
-therefore never holds the whole model in VRAM. It keeps frequently used experts close to the GPU and fetches the rest
-on demand:
+<sub>The dashboard, with example values. At the bottom you read along while two agents work.</sub>
 
-- **Three storage tiers.** The most used experts stay in VRAM, many more in pinned system RAM (up to 13.5 GB) that the
-  GPU reads directly over PCIe, and the rest on the SSD. A predictor fetches the next layer's experts in advance.
-- **Fused NVFP4 kernels.** The 4-bit weights are decoded in registers inside the matrix-vector kernels instead of being
-  unpacked to fp16 first. Decoding is memory-bound, so reading fewer bytes makes it faster. The kernels are compiled at
-  run time with CuPy/NVRTC.
-- **CUDA graphs.** CUDA streams hardly overlap on Pascal under Windows (WDDM), so each decode step is captured as CUDA
-  graphs and replayed.
-- **Compact KV cache.** int8 with fine-grained scales, plus an exact fp16 window of the last 2048 tokens. 30 of the 40
-  layers use linear attention with a fixed-size state, which keeps long contexts (up to 184k tokens) affordable.
-- **Quality modes.** `fast` and `turbo` skip experts that are not in VRAM and carry little routing weight: −0.6 % or
-  −2 % perplexity for +26 % or +42 % speed. `exact` is lossless.
+</div>
 
-## What you need
+The weights of [Ornith-1.5-35B-A3B](https://huggingface.co/ornith-ai/Ornith-1.5-35B-A3B-NVFP4) are more than twice as large as the memory of
+this card, and most current AI software is no longer tuned for it. So this project brings its own engine: every CUDA kernel is
+written and measured for the GTX 1070. The installer sets up everything, including the agent in [OpenCode](https://opencode.ai).
 
-- Windows 10 or 11
-- a GTX 1070 (or another 8 GB card of the same generation) with a current NVIDIA driver
-- 32 GB of RAM. 16 GB works too, start it with `--ram-gb 4` then.
-- about 51 GB of free disk space during the install and 22 GB afterwards, preferably on an internal SSD (from a USB hard
-  disk it runs at only 2–8 tokens/s)
-- Python is optional. The installer sets up its own if none is found.
+If you already have a PC with 32 GB of RAM, this is one of the cheapest ways to run a model of this size at home at a speed you can work with.
+
+## Speed
+
+| | v1 | v2 |
+|---|---|---|
+| Short conversation | 25–30 tokens/s | **58–68 tokens/s** |
+| In OpenCode, about 9,000 tokens of context | | **49–55 tokens/s** |
+| Behind 52,000 tokens | | 51 tokens/s |
+| Behind 100,000 to 160,000 tokens | | 32–36 tokens/s |
+| Two agents at once, together | one after the other | 49–72 tokens/s |
+| Reading a document with 52,000 tokens | | 86 seconds |
+
+Measured on a GTX 1070 at PCIe 3.0 x16 with a Ryzen 7 5700X and 32 GB of RAM, without quality tricks such as skipping experts.
 
 ## Install
+
+You need Windows 10 or 11, a **GTX 1070** with a current driver, **32 GB of RAM**, 27 GB of free space (best on an internal SSD) and
+[OpenCode](https://opencode.ai) 2.x.
 
 ```bash
 git clone https://github.com/HannesKapsch/Ornith-1.5-35B-A3B-for-GTX1070-Inference-Engine.git
@@ -49,172 +47,152 @@ cd Ornith-1.5-35B-A3B-for-GTX1070-Inference-Engine
 install.bat --dir C:\ornith
 ```
 
-The installation takes 30–60 minutes, mostly for the download. The installer:
-1. Checks GPU, RAM and disk space before it changes anything.
-2. Sets up Python with the tested package versions. Without Python 3.10–3.12 it installs a private copy via
-   [uv](https://github.com/astral-sh/uv).
-3. Downloads the model from Hugging Face (21.8 GB).
-4. Repacks it into the format the engine streams from and deletes the download.
-5. Runs a short test query.
+Then double-click **Ornith start** on the desktop, open OpenCode and choose the agent **ornith**.
 
-Progress is shown throughout (`download 12.3 / 21.8 GB, 38 MB/s, about 4 min left`). After an interruption, running the
-same command again resumes where it stopped.
+<details>
+<summary><b>What the installer does</b></summary>
 
-`install.bat status` shows what is installed where. `install.bat uninstall` shows what it would delete, asks you, and then
-removes only what the installer created.
+1. Checks the graphics card, RAM and disk before it changes anything
+2. Sets up its own Python environment (7 GB)
+3. Builds the weights: downloads only the parts it needs (18 of 39 GB), repacks them and checks each layer against a checksum
+4. Starts the server once and asks a test question
+5. Adds two agents and one provider to OpenCode, in files of their own. Your settings and other models stay as they are
+6. Puts three icons on the desktop: **Ornith start**, **Ornith stop**, **Ornith dashboard**
 
-## Start
+After an interruption, run the same command again. `install.bat uninstall` shows what it will remove, asks, and removes only that.
 
-```bash
-start-ornith.bat
-```
+</details>
 
-The server is ready after about 40 seconds. **http://127.0.0.1:8000/** opens a settings panel with live status, where
-quality, RAM, thinking and other settings can be changed while it runs.
+<details>
+<summary><b>Other cards, less RAM, other programs</b></summary>
 
-The first answer after installation takes about a minute because the CUDA kernels are compiled once and then cached.
+- Only the GTX 1070 is tested. Other Pascal cards with 8 GB may work. Newer cards are rejected because the kernels are not made for
+  them, `--force` tries it anyway.
+- With 16 GB of RAM, use [version 1.0.2](../../releases/tag/v1.0.2).
+- The server also speaks the OpenAI, Anthropic, Google and Ollama formats. The addresses are at the bottom of the dashboard, any key
+  works. Only OpenCode is tested and supported.
 
-## Connect your tools
+</details>
 
-| API | Base URL |
-|---|---|
-| OpenAI | `http://127.0.0.1:8000/v1` |
-| Anthropic | `http://127.0.0.1:8000` |
-| Ollama | `http://127.0.0.1:8000` |
+## What makes it fast
 
-Model name: `ornith-1.5-35b-a3b` (other names are accepted). API key: any value, unless one is set with `--api-key`.
-Configuration examples for Claude Code, Cline, Continue, Open WebUI and aider are in
-**[docs/harnesses.md](docs/harnesses.md)**.
+![Flamegraph: time per token of a 35B LLM on a GTX 1070, 37.1 ms in v1, 24.1 ms with 3-bit experts, 17.4 ms in v2](docs/flamegraph.svg)
 
-```python
-from openai import OpenAI
-client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="local")
-print(client.chat.completions.create(model="ornith-1.5-35b-a3b",
-      messages=[{"role": "user", "content": "Hello!"}]).choices[0].message.content)
-```
+| Optimization | Saves per token | Quality |
+|---|---|---|
+| Experts with 2 to 4 bits instead of 4 | 6.6 ms | [see below](#what-it-costs) |
+| Predictor: a second token in many passes | 2.1 ms | none, every token is checked |
+| Router and experts in fused kernels | 2.0 ms | none |
+| Fixed matrices as 6-bit integers | 1.6 ms | not measurable |
+| Missing experts are copied while the others compute | 1.6 ms | none |
+| 4-bit conversation memory, at 184,000 tokens | 13 ms (in Turbo mode) | not measurable |
 
-## Prefix cache
+Measured one by one, so they do not add up exactly. The full list with before and after goes back to the first version with 17 tokens
+per second: **[all optimizations](docs/optimizations.md)**. Just as instructive: **[what did not work](docs/what-did-not-work.md)**.
 
-Agent tools resend the full conversation with every request. Without a cache, a 50k-token history would be read in
-again on each turn, which takes minutes. The server avoids this:
+<details>
+<summary><b>How the engine works</b></summary>
 
-- **Checkpoints.** The engine state is saved at the end of each message, and the next request only processes the new
-  part. The result is identical to a full re-read (measured).
-- **Conversation switching.** When another conversation comes in, the previous one is kept as an exact copy in RAM.
-- **Disk snapshots.** Long conversations are also stored compressed on disk. Resuming a 150k-token conversation, even
-  after a restart, takes seconds instead of about 23 minutes. The compression is slightly lossy, about 1–2 %
-  perplexity.
+Each of the 40 layers has 256 experts, and a token uses 8 of them. The engine uses that:
 
-The `cached_tokens` field of the API response shows how much of the prompt came from the cache. Requests are processed
-one at a time.
+- **All experts stay in pinned RAM (13.3 GB), the most used ones in VRAM.** Which expert goes is decided by how often it was used lately.
+- **Copies run while the card computes.** While one layer runs, the experts of the next one are guessed and copied ahead.
+- **Integer kernels.** Pascal has no tensor cores, but it multiplies four pairs of bytes in one instruction. The fixed matrices have
+  6 bits, the experts 2 to 4, and the weights are unpacked in registers inside the kernel.
+- **A predictor.** The model's own draft layer guesses the next token. Both are checked in one pass, so the text stays the same.
+- **A 4-bit conversation memory.** 30 of the 40 layers use linear attention with a memory of fixed size. The other 10 keep keys and
+  values, rotated first and then stored in 4 bits. That makes 184,320 tokens of context possible.
+- **Nothing is read twice.** The state of every conversation is kept at each message, in RAM and on disk.
 
-## Troubleshooting
+</details>
+
+## What makes it useful
+
+A 35B model needs more guidance than a large one. The server and the prompts take care of that:
+
+- **It takes your request apart first.** If the result is really open, it asks instead of building the wrong thing.
+- **A second agent checks finished work.** When something was built, the server asks you in the chat whether to test it. The tester opens the result
+  in a real browser, clicks and measures. In our trial it found a button that we had broken on purpose, and a real mistake as
+  well. Both were repaired.
+- **You can read along.** The dashboard shows live what it thinks and writes, so you notice early when it misunderstands you.
+- **It does not get stuck.** Endless thoughts and answers that repeat themselves are ended.
+- **It remembers.** Every conversation goes on where it was, also after a restart. Nothing is read twice.
+
+## What it costs
+
+- **Quality of the 3-bit experts:** perplexity rises by 3.3 % (±0.9) on new text and by about 20 % on well-known Python texts. Of 24 small
+  programming tasks, repeated several times, it solved 89 % instead of 95 % with 4 bits. Everything else in v2 has no measurable effect.
+- **Long conversations** run at about half the speed.
+- **Pictures:** a conversation with pictures runs alone, a second agent waits meanwhile.
+- **It is still a 35B model.** It misunderstands things, it can be wrong with confidence, and the tester is a weak judge of whether a text makes sense.
+
+<details>
+<summary><b>Troubleshooting</b></summary>
 
 | Symptom | Solution |
 |---|---|
-| `cannot listen on ...` | the port is in use: stop the other program or choose `--port` |
-| the GPU is rejected | only GTX 1070-class cards are supported. `--force` starts anyway, without guarantees |
-| only 2–8 tokens/s | the model is on a USB or hard disk. Reinstall to an internal SSD with `--weights-from <old folder>`, then uninstall the old copy |
-| slower in very long sessions | the KV cache uses VRAM that the experts would otherwise use. Start a new conversation for new topics |
-| `cached_tokens` is always 0 | the client modifies earlier messages, for example with timestamps. Only an unchanged prefix can be reused |
-| about 1.5 s before every reply starts | expected: every new piece of prompt needs each layer's experts once over PCIe |
+| The card is rejected | only the GTX 1070 class is supported. `--force` tries it anyway |
+| The first start takes minutes | the kernels are compiled once and then kept |
+| `cannot listen on ...` | another program uses the port. Install with `--port` |
+| Slower than in the table | look at "Experts at hand" in the dashboard. Browsers and games take VRAM away from the experts |
+| The agent `ornith` is missing in OpenCode | restart OpenCode. `python opencode/setup.py status` shows whether the files are there |
 
-## Reference
+</details>
 
-### Options
-
-All options also work in `~/.ornith-serve/config.json` (see [config.example.json](config.example.json)). The command
-line wins.
-
-| Option | Default | Meaning |
-|---|---|---|
-| `--host` / `--port` | `127.0.0.1` / `8000` | where to listen. With `0.0.0.0` also set `--api-key` |
-| `--api-key` | none | require a key (`Authorization: Bearer` or `x-api-key`); env `ORNITH_API_KEY` |
-| `--quality` | `turbo` | `exact` (lossless), `fast` (−0.6 % ppl, +26 % speed), `turbo` (−2 % ppl, +42 % speed) |
-| `--ram-gb` | `13.5` | pinned RAM for experts (0.5–13.5). More is faster |
-| `--ctx` | `184320` | maximum context in tokens |
-| `--think` | `on` | thinking default for requests that do not say |
-| `--langs` | `auto` | output scripts: `auto` allows CJK and other scripts once they appear in the conversation. `all`, `latin` |
-| `--temperature` / `--max-tokens` | `0.6` / `32768` | defaults for requests that do not say |
-| `--max-image-pixels` | `1048576` | images are scaled to at most this (1 MP ≈ 1000 tokens) |
-| `--free-gb` | `1.0` | VRAM left for Windows and other programs |
-| `--cache` | `on` | conversation memory. `off` reads every prompt in full |
-| `--park-gb` | `3.0` | RAM for parked conversations |
-| `--snapshots` / `--snap-cap-gb` / `--snap-min` | `~/.ornith-serve/snapshots` / `20` / `8192` | compressed conversations on disk |
-| `--max-queue` | `16` | requests that may wait. More get `429` |
-| `--bench` | | measure your speed in every mode, print a report, exit |
-| `--fake` | | developer mode without GPU or weights |
-
-### Endpoints
-
-| Format | Endpoints |
-|---|---|
-| OpenAI | `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/completions` |
-| Anthropic | `POST /v1/messages`, `POST /v1/messages/count_tokens` |
-| Ollama | `POST /api/chat`, `POST /api/generate`, `GET /api/tags`, `POST /api/show`, `GET /api/ps`, `GET /api/version` |
-| Own | `GET /` (settings panel), `GET /health`, `GET /ornith/status`, `POST /ornith/config` |
-
-- **Thinking:**
-  - OpenAI: comes back as `reasoning_content`. Controlled with `reasoning_effort`, OpenRouter's `reasoning` or
-    `chat_template_kwargs.enable_thinking`.
-  - Anthropic: comes back as `thinking` blocks, controlled with `thinking`.
-  - Ollama: comes back as `thinking`, controlled with `think`.
-- **Images:** base64 or URLs, in each format's usual way. They are encoded on the CPU (about 6 s per image) and cached.
-- **JSON mode:** `response_format` and `format` become an instruction to the model. There is no constrained decoding.
-- **Per request:** `"ornith": {"quality": "exact"}` overrides settings for a single request.
-- **Not supported:** `n > 1`, logprobs, embeddings, forced `tool_choice`.
-
-Errors come in each API's usual shape, with a message that says what went wrong:
-
-| Code | Meaning |
-|---|---|
-| `400` | the request is wrong |
-| `401` | key missing or wrong |
-| `413` | body too large |
-| `429` | queue full |
-| `503` | still loading |
-| `500` | the engine failed. It resets itself, and the next request starts clean |
-
-## Benchmark
+<details>
+<summary><b>For developers</b></summary>
 
 ```bash
-python ornith_serve.py --bench
+python ornith_serve.py --help      all options of the server
+python ornith_serve.py --fake      the server without a graphics card or weights
+python tests/test_serve.py         269 checks against a stand-in engine, also test_multi.py and test_av.py
+python ornith_serve.py --bench     measure your own speed
 ```
-
-It measures start-up, prompt reading and answer speed in every quality mode and prints a small JSON report. If you open
-an issue about speed, please paste it there.
-
-## Contributing
-
-You can work on the server without the GPU or the 22 GB of weights:
-- `python ornith_serve.py --fake` starts it with a stand-in engine.
-- `python tests/test_serve.py` runs about 95 checks against that stand-in in about 20 seconds. It records every token,
-  so it can prove that the conversation memory restores exactly the right state.
-- With the model installed, `python tests/test_real.py` compares every memory path with a fresh read.
 
 | Path | Contents |
 |---|---|
-| `ornith_serve.py` | the server: API formats, conversation memory, generation |
-| `panel.html` | the settings panel |
-| `install.py`, `install.bat` | installer, status and uninstaller |
-| `engine/` | the inference engine: decoding (`engine3.py`), prompt reading (`prefill.py`), CUDA kernels (`kern*.py`), disk snapshots (`kvsnap.py`), image encoder (`vision.py`) |
+| `ornith_serve.py`, `multi.py`, `media.py`, `panel.html` | server, several conversations, audio and video, dashboard |
+| `engine/` | the engine: `spec_pair.py` (predictor), `engine_q3.py` (experts), `par.py` (fused kernels), `kint.py` (integer matrices), `kv4.py` (4-bit memory), `prefill_q.py` (reading), `multi_q3.py` (several conversations) |
+| `opencode/` | the two agents, the browser tool of the tester, the setup |
+| `fetch_weights.py` | builds the weights |
 
-## Related work
+</details>
 
-The individual techniques build on existing work. This project combines them and tunes them for one older consumer GPU.
+## FAQ
 
-| Idea | Related work |
-|---|---|
-| fused low-bit kernels | llama.cpp, Marlin, ExLlama |
-| streaming experts from RAM | Mixtral-offloading, MoE-Infinity, Fiddler |
-| skipping experts that are not loaded | Mixture of Cache-Conditional Experts and related work on cache-aware routing |
-| compressing the KV cache for storage | KVTC, CacheGen |
+**Can a GTX 1070 run a 35B model?**
+Yes, if it is a mixture-of-experts model. Ornith-1.5-35B-A3B has 35 billion parameters but uses only about 3 billion for each token. The
+experts wait in the RAM, and the card gets the ones it needs. A dense 35B model would be far too slow this way.
 
-## Model and license
+**How fast is a local LLM with 8 GB of VRAM?**
+With this engine 58 to 68 tokens per second in short conversations, 49 to 55 in a coding agent and 32 to 36 behind more than 100,000
+tokens of context.
 
-This is an unofficial project and is not affiliated with the authors of Ornith. The weights are not part of this repository. The installer downloads them from
-[ornith-ai/Ornith-1.5-35B-A3B-NVFP4](https://huggingface.co/ornith-ai/Ornith-1.5-35B-A3B-NVFP4), which has its own license
-(MIT at the time of writing).
+**What does the hardware cost?**
+A used GTX 1070 was about $90 on average in November 2026. You also need a PC with 32 GB of RAM.
+
+**Why not llama.cpp or Ollama?**
+They run on almost everything and are the better choice for other cards. This engine does one thing only: this model on this card. That
+is why it can use tricks that would not pay off elsewhere, see [all optimizations](docs/optimizations.md).
+
+**Is it free and private?**
+Yes. The code and the weights are under the MIT license. After the installation the model runs offline on your PC. Only the web tools of OpenCode go online, when the agent uses them.
+
+**Does it work with Linux or an AMD card?**
+No, it is made for Windows and CUDA.
+
+## Credits
+
+- Model: [Ornith-1.5-35B-A3B](https://huggingface.co/ornith-ai/Ornith-1.5-35B-A3B-NVFP4) by ornith-ai (MIT)
+- 3-bit experts: [Ornith-1.5-35B-A3B-GSQ-RCO-GGUF](https://huggingface.co/pfeifferj/Ornith-1.5-35B-A3B-GSQ-RCO-GGUF) by pfeifferj (MIT), repacked without loss
+- The agent prompt contains parts of [OpenCode](https://opencode.ai)'s own prompt (MIT)
+- Ideas from llama.cpp, ExLlama, MoE-Infinity, Fiddler, ShadowKV and KIVI
+
+This is an unofficial project, not affiliated with any of them.
+
+## Author
+
+Made by **Hannes Kapsch** · [github.com/HannesKapsch](https://github.com/HannesKapsch). Questions and results from other cards are welcome in the [issues](../../issues).
 
 ## License
 
