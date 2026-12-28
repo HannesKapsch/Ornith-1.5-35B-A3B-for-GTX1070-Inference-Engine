@@ -120,9 +120,21 @@ A 35B model needs more guidance than a large one. The server and the prompts tak
 
 ## What it costs
 
-- **Quality of the 3-bit experts:** perplexity rises by **2.5 % (±0.8)** compared with 4 bits, measured on 5,200 tokens of text and code the model has not
-  seen. Texts it knows by heart, such as the Python documentation, lose more, about 20 %. In small programming tasks we could not measure a difference: 174 of 192
-  solved, with 4 bits 176 of 192. Everything else in v2 has no measurable effect.
+Smaller experts mean rounding errors. The reference is the same model with 4-bit experts:
+
+| | Perplexity | Time per pass |
+|---|---|---|
+| v2 | **+2.5 %** (±0.8) | 18.4 ms |
+| v2 with Turbo (off by default) | **+4.7 %** (±0.9) | 15.4 ms |
+
+Measured on 5,200 tokens of text and code the model has not seen. Texts it knows by heart, such as the Python documentation, lose more, about 20 %.
+Everything else in v2 has no measurable effect on quality.
+
+<sub>On the side, we also ran 24 small programming tasks 8 times each: v2 solved 174 of 192, the 4-bit model 176 of 192. Please do not read much
+into this. The tasks are few and easy, and a difference of a few tasks is chance. The perplexity is the number to rely on.</sub>
+
+Other limits:
+
 - **Long conversations** run at about half the speed.
 - **Pictures:** a conversation with pictures runs alone, a second agent waits meanwhile.
 - **It is still a 35B model.** It misunderstands things, it can be wrong with confidence, and the tester is a weak judge of whether a text makes sense.

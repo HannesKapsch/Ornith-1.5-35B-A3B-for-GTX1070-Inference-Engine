@@ -3,7 +3,7 @@
 > Runs the 35B mixture-of-experts model Ornith-1.5-35B-A3B on a single NVIDIA GTX 1070 (8 GB, Pascal) under Windows at 58 to 68 tokens/s
 > (49 to 55 inside OpenCode) and sets it up as a local coding agent in OpenCode. Experts with 2 to 4 bits stream from pinned RAM into
 > VRAM, fixed matrices use 6-bit integers with dp4a, a draft layer writes a second token per pass, and the KV cache has 4 bits
-> (184,320 tokens). Needs 32 GB of RAM and 27 GB of disk space. A used GTX 1070 costs about $90 (November 2026).
+> (184,320 tokens). Perplexity is 2.5 % (±0.8) higher than with 4-bit experts. Needs 32 GB of RAM and 27 GB of disk space. A used GTX 1070 costs about $90 (November 2026).
 
 Install: `.\install.bat --dir C:\ornith`. Start: `Ornith start` on the desktop or `scripts\start.ps1`. Dashboard: `http://127.0.0.1:8000`.
 

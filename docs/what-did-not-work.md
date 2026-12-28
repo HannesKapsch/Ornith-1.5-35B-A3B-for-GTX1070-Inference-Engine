@@ -4,7 +4,7 @@ Kept because it may save somebody else the time. Same PC and same way of measuri
 
 | Idea | Result |
 |---|---|
-| **Turbo**: skip experts with little weight that are not in VRAM | 18.4 → 15.4 ms per token, but perplexity rises by **2.1 % (±0.5)** on top, so 4.7 % (±0.9) in total compared with 4 bits. It also solved fewer programming tasks in a small earlier test. Off by default |
+| **Turbo**: skip experts with little weight that are not in VRAM | 18.4 → 15.4 ms per token, but perplexity rises by **2.1 % (±0.5)** on top, so 4.7 % (±0.9) in total compared with 4 bits. Off by default |
 | "Smart" Turbo: always load the first missing expert | no longer faster: each missing expert costs about 0.12 ms, the first one too |
 | Average expert instead of the skipped one | does not help |
 | Correcting the 3-bit error afterwards | it is practically random, there is nothing to correct |
@@ -26,4 +26,4 @@ Kept because it may save somebody else the time. Same PC and same way of measuri
   the 8-bit version had read. Reading by itself it lost 586 %. The cause was a bug at the start of a text.
 - **Compare with the scatter of the old version, not with zero.**
 - **One prompt is not a benchmark.** Speed at 100 tokens of context says little about an agent with 25,000.
-- **Perplexity is not the same as solving tasks.** Both were measured before anything became a default.
+- **A small set of tasks misleads.** Our first rounds showed 95 against 89 % solved, with 192 runs each it was 92 against 91 %. We rely on perplexity.

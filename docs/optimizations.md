@@ -30,7 +30,7 @@ behind 100,000 to 160,000 tokens. v1 wrote 25 to 30.
 
 | Optimization | Before | After | Saves | Quality | Measured |
 |---|---|---|---|---|---|
-| **3-bit experts** (2, 3 or 4 bits per matrix, mixed) | 31.8 ms | 25.2 ms | 6.6 ms | **+2.5 % ±0.8** on new text for all of v2, about +20 % on Python texts the model probably knows by heart. Programming tasks: 174 of 192 solved, 176 with 4 bits | alone |
+| **3-bit experts** (2, 3 or 4 bits per matrix, mixed) | 31.8 ms | 25.2 ms | 6.6 ms | **+2.5 % ±0.8** on new text for all of v2, about +20 % on Python texts the model probably knows by heart. | alone |
 | **Fixed matrices in 6-bit integers**, x in 8 bits, four products per instruction (`dp4a`) | 92.7 µs per Q,K,V matrix | 63.8 µs | 1.6 ms | −1.8 % ±1.0, no loss measurable | alone |
 | **Missing experts are copied while the others compute** | | | 1.6 ms | none | alone |
 | **Better choice of the expert to drop** (use counts with a half-life of 100 tokens) and no gaps in VRAM: 73 instead of 67 places per layer | | | 0.6 ms | none | alone |
@@ -43,6 +43,12 @@ behind 100,000 to 160,000 tokens. v1 wrote 25 to 30.
 
 The predictor is right in 77 to 79 % of the cases: numbers 98 %, line breaks 95 %, punctuation 88 %, beginnings of words 67 %.
 A pass with two tokens costs about 1.6 times a normal one, that is why it does not double the speed.
+
+### Why perplexity and not solved tasks
+
+We also ran 24 small programming tasks 8 times each: v2 solved 174 of 192 (90.6 %), the 4-bit model 176 of 192 (91.7 %). That is no evidence in either
+direction: only 24 different tasks, most of them easy, and the difference is far within chance. An earlier round with fewer runs even seemed to show
+95 against 89 %. Perplexity compares every single one of 5,200 tokens and is much more precise.
 
 ## Long conversations
 
