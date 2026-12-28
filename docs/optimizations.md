@@ -30,7 +30,7 @@ behind 100,000 to 160,000 tokens. v1 wrote 25 to 30.
 
 | Optimization | Before | After | Saves | Quality | Measured |
 |---|---|---|---|---|---|
-| **3-bit experts** (2, 3 or 4 bits per matrix, mixed) | 31.8 ms | 25.2 ms | 6.6 ms | **+3.3 % ±0.9** on new text, about +20 % on Python texts the model probably knows by heart. 24 programming tasks: 95 % solved with 4 bits, 89 % with v2 | alone |
+| **3-bit experts** (2, 3 or 4 bits per matrix, mixed) | 31.8 ms | 25.2 ms | 6.6 ms | **+2.5 % ±0.8** on new text for all of v2, about +20 % on Python texts the model probably knows by heart. Programming tasks: 174 of 192 solved, 176 with 4 bits | alone |
 | **Fixed matrices in 6-bit integers**, x in 8 bits, four products per instruction (`dp4a`) | 92.7 µs per Q,K,V matrix | 63.8 µs | 1.6 ms | −1.8 % ±1.0, no loss measurable | alone |
 | **Missing experts are copied while the others compute** | | | 1.6 ms | none | alone |
 | **Better choice of the expert to drop** (use counts with a half-life of 100 tokens) and no gaps in VRAM: 73 instead of 67 places per layer | | | 0.6 ms | none | alone |
