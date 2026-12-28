@@ -188,11 +188,7 @@ No, it is made for Windows and CUDA.
 - The agent prompt contains parts of [OpenCode](https://opencode.ai)'s own prompt (MIT)
 - Ideas from llama.cpp, ExLlama, MoE-Infinity, Fiddler, ShadowKV and KIVI
 
-This is an unofficial project, not affiliated with any of them.
-
-## Author
-
-Made by **Hannes Kapsch** · [github.com/HannesKapsch](https://github.com/HannesKapsch). Questions and results from other cards are welcome in the [issues](../../issues).
+This is an unofficial project, not affiliated with any of them. Questions and results from other cards are welcome in the [issues](../../issues).
 
 ## License
 
