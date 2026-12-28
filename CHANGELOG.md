@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The dashboard no longer shows the setting "RAM for the model". It had no effect in v2, all experts are always kept in RAM
+
 ## 2.0.0 (2026-12-28)
 
 Made for OpenCode, and about twice as fast.

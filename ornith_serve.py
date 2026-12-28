@@ -2078,7 +2078,7 @@ def parse_args(argv=None):
     ap.add_argument('--host', default='127.0.0.1', help='address to listen on (0.0.0.0 = whole network; then set --api-key)')
     ap.add_argument('--port', type=int, default=8000)
     ap.add_argument('--api-key', default=os.environ.get('ORNITH_API_KEY', ''), help='require this key (Bearer, x-api-key or x-goog-api-key); env ORNITH_API_KEY')
-    ap.add_argument('--ram-gb', type=float, default=13.5, help='pinned RAM for experts, 0.5-13.5 (more = faster)')
+    ap.add_argument('--ram-gb', type=float, default=13.5, help='no effect since 2.0.0: all experts (13.3 GB) are always kept in RAM. Accepted so that old config files still work')
     ap.add_argument('--free-gb', type=float, default=1.0, help='VRAM left free for Windows and other programs')
     ap.add_argument('--ctx', type=int, default=184320, help='maximum context in tokens')
     ap.add_argument('--snap-sys', type=int, default=4096, help='system prompts from this many tokens on are saved once and survive a restart, 0 = off')

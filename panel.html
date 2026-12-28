@@ -49,7 +49,7 @@ section { background:var(--panel); border:1px solid var(--line); border-radius:1
 .seg { display:flex; background:var(--track); border-radius:7px; padding:2px; gap:1px; width:186px; flex:none; }
 .seg button { flex:1 1 0; min-width:0; border:0; background:transparent; color:var(--ink); padding:3px 4px; border-radius:5px; cursor:pointer; font:inherit; font-size:12.5px; }
 .seg button:hover { background:color-mix(in srgb, var(--panel) 60%, transparent); } .seg button[aria-pressed=true] { background:var(--write); color:var(--on); font-weight:600; }
-input[type=range] { width:130px; accent-color:var(--write); margin:0; } .slide { display:flex; gap:8px; align-items:center; width:186px; justify-content:space-between; }
+
 input[type=number], input[type=password] { width:186px; padding:3px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); font:inherit; }
 
 /* live text */
@@ -96,7 +96,6 @@ code { font:12px Consolas, monospace; } .btn { border:1px solid var(--line); bac
         <div class="set" data-h="think"><span data-t="think"></span><div class="seg" data-key="think"><button data-v="true" data-t="on"></button><button data-v="false" data-t="off"></button></div></div>
         <div class="set" data-h="snap_mode"><span data-t="snap"></span><div class="seg" data-key="snap_mode"><button data-v="exact" data-t="exact"></button><button data-v="packed" data-t="packed"></button></div></div>
         <div class="set" data-h="langs"><span data-t="langs"></span><div class="seg" data-key="langs"><button data-v="auto" data-t="auto"></button><button data-v="all" data-t="all"></button><button data-v="latin" data-t="latin"></button></div></div>
-        <div class="set" data-h="ram"><span data-t="ram"></span><div class="slide"><input type="range" id="ram_gb" min="0.5" max="13.5" step="0.5" aria-label="RAM for the model"><span id="ramv" class="num"></span></div></div>
         <div class="set" data-h="temp"><span data-t="temp"></span><input type="number" id="temperature" min="0" max="2" step="0.05" aria-label="Temperature"></div>
         <div class="set" data-h="max"><span data-t="max"></span><input type="number" id="max_tokens" min="1" step="256" aria-label="Longest answer"></div>
         <p id="hint" class="soft small"></p>
@@ -110,7 +109,7 @@ code { font:12px Consolas, monospace; } .btn { border:1px solid var(--line); bac
 const T = { unit:'tokens/s', ago:s => s >= 175 ? '3 minutes ago' : s + ' seconds ago', nowt:'now', needkey:'This server needs its key', use:'Use key', convs:'Conversations', last:'Last answers', none:'Nothing yet. Every answer shows up here.', memory:'Memory', vram:'Graphics card', parked:'Remembered in RAM', settings:'Settings',
   verify:'Check finished work', verify_p:'When an agent has built something: a second agent tries it out and reports what is broken.', off:'Off', on:'On', ask:'Ask me', always:'Always',
   agents:'At the same time', agents_p:'2 is the best middle. With more, each one gets slower and all together hardly faster.', turbo:'Turbo', turbo_p:'About 19 % faster, but perplexity rises by 2.1 %.', more:'More settings',
-  think:'Thinking', think_p:'For programs that do not say it themselves.', hint:'Point at a setting to see what it does. Changes apply to the next answer.', ram:'RAM for the model', ram_p:'More is faster.', snap:'Saving conversations', snap_p:'Packed needs 40 % of the space and costs 1 to 2 % quality.', exact:'Exact', packed:'Packed',
+  think:'Thinking', think_p:'For programs that do not say it themselves.', hint:'Point at a setting to see what it does. Changes apply to the next answer.', snap:'Saving conversations', snap_p:'Packed needs 40 % of the space and costs 1 to 2 % quality.', exact:'Exact', packed:'Packed',
   langs:'Scripts', langs_p:'Auto adds Chinese and others once they appear.', auto:'Auto', all:'All', latin:'Latin', temp:'Temperature', temp_p:'Higher is more varied. 0.6 is the default.', max:'Longest answer', max_p:'In tokens, thinking included.',
   connect:'Connect', connect_p:'OpenCode is already set up by the installer. For anything else, use one of these addresses.', copy:'Copy', copied:'Copied', saved:'Saved', kept:'Saved, stays after a restart', failed:'Not saved: ',
   s_off:'Server is off', d_off:'Start it with "Ornith start" on the desktop.', s_load:'Loading the model', s_idle:'Ready', d_idle:'Waiting for a message.', s_read:'Reading', s_write:'Writing', s_both:'Reading and writing', s_err:'Something is wrong',
@@ -246,7 +245,7 @@ function show(s) {
 
   if (!editing) {
     for (const g of document.querySelectorAll('.seg')) for (const b of g.children) b.setAttribute('aria-pressed', String(s[g.dataset.key]) === b.dataset.v);
-    for (const id of ['ram_gb', 'temperature', 'max_tokens']) $(id).value = s[id]; $('ramv').textContent = gb(s.ram_gb);
+    for (const id of ['temperature', 'max_tokens']) $(id).value = s[id];
   }
   $('fixed').textContent = `${s.snapshots_on ? nf(s.snapshots) + ' conversations on disk · ' : ''}v${s.version}`;
 }
@@ -264,8 +263,7 @@ async function set(body) {
 }
 for (const g of document.querySelectorAll('.seg')) { g.setAttribute('role', 'group'); g.setAttribute('aria-label', g.parentElement.firstElementChild.textContent);
   g.addEventListener('click', e => { const v = e.target.dataset.v; if (v != null) set({ [g.dataset.key]: v === 'true' ? true : v === 'false' ? false : 'num' in g.dataset ? +v : v }); }); }
-$('ram_gb').addEventListener('input', e => { editing = true; $('ramv').textContent = gb(e.target.value); });
-for (const id of ['ram_gb', 'temperature', 'max_tokens']) { $(id).addEventListener('focus', () => editing = id !== 'ram_gb'); $(id).addEventListener('blur', () => editing = false); $(id).addEventListener('change', e => set({ [id]: +e.target.value })); }
+for (const id of ['temperature', 'max_tokens']) { $(id).addEventListener('focus', () => editing = true); $(id).addEventListener('blur', () => editing = false); $(id).addEventListener('change', e => set({ [id]: +e.target.value })); }
 $('urls').innerHTML = `<b>${T.connect}</b>` + [['OpenCode, Google', '/v1beta'], ['OpenAI', '/v1'], ['Anthropic, Ollama', '']].map(([n, p]) => `<span><span class="soft">${n}</span> <code>${location.origin + p}</code> <button class="btn">${T.copy}</button></span>`).join('');
 const hint = k => $('hint').textContent = k ? T[({ quality: 'turbo', snap_mode: 'snap' }[k] || k) + '_p'] : T.hint; hint();
 for (const e of document.querySelectorAll('.set')) for (const ev of ['pointerenter', 'focusin', 'click']) e.addEventListener(ev, () => hint(e.dataset.h));
